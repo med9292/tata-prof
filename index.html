@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8">
+<title>Tata Prof, ta prof de révision</title>
+<meta name="claude:search" content="Application de révision pour collège, lycée et supérieur au Sénégal. L’élève envoie son cours en PDF ou en photo, une prof animée l’interroge, le gronde avec humour, explique et donne un pourcentage de compréhension.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#2a1024"><link rel="apple-touch-icon" href="icon-192.png">
+<main id="app">
+<span class="pill" id="ep">Tata Prof</span>
+<div class="ring"><img src="dame.svg" alt="La prof, une dame élégante"></div>
+<div id="cap" aria-live="polite"></div>
+<section id="login">
+<input id="email" type="email" placeholder="Adresse e-mail" autocomplete="email">
+<input id="pass" type="password" placeholder="Mot de passe (6 caractères minimum)">
+<button id="signin">Se connecter</button><button id="signup" class="sec">Créer un compte</button>
+</section>
+<section id="home" hidden>
+<label class="file">Choisir mon cours (PDF ou photos)<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
+<div id="names"></div>
+<select id="level" aria-label="Niveau"><option>Collège</option><option selected>Lycée</option><option>Enseignement supérieur</option></select>
+<select id="n" aria-label="Nombre de questions"><option value="5">5 questions</option><option value="10" selected>10 questions</option><option value="15">15 questions</option></select>
+<button id="go" disabled>Commencer la révision</button>
+</section>
+<section id="quiz" hidden>
+<textarea id="ans" rows="2" placeholder="Écris ta réponse ici" aria-label="Ta réponse"></textarea>
+<button id="send">Répondre</button>
+<button id="idk" class="sec">Je ne sais pas, explique-moi</button>
+<button id="next" hidden>Question suivante</button>
+</section>
+<section id="end" hidden><div id="score"></div><p id="bilan"></p><button id="again" class="sec">Réviser un autre chapitre</button></section>
+<button id="voice" class="sec">Voix : activée</button>
+<button id="out" class="sec" hidden>Se déconnecter</button>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
