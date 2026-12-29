@@ -16,6 +16,7 @@
 <button id="signin">Se connecter</button><button id="signup" class="sec">Créer un compte</button>
 </section>
 <section id="home" hidden>
+<div id="voiceControls" hidden><button id="talk" class="sec">Parler à Tata Prof</button><small id="voiceStatus" role="status">Voix Gemini prête</small><button id="voice" class="sec">Voix : Gemini activée</button></div>
 <label class="file">Choisir mon cours (PDF ou photos)<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
 <div id="names"></div>
 <select id="level" aria-label="Niveau"><option>Collège</option><option selected>Lycée</option><option>Enseignement supérieur</option></select>
@@ -27,7 +28,6 @@
 <button id="send">Répondre</button><button id="idk" class="sec">Je ne sais pas, explique-moi</button><button id="next" hidden>Question suivante</button>
 </section>
 <section id="end" hidden><div id="score"></div><p id="bilan"></p><button id="again" class="sec">Réviser un autre chapitre</button></section>
-<button id="talk" class="sec">Parler à Tata Prof</button><small id="voiceStatus" role="status">Voix Gemini prête</small>
-<button id="voice" class="sec">Voix : Gemini activée</button><button id="out" class="sec" hidden>Se déconnecter</button>
+<button id="out" class="sec" hidden>Se déconnecter</button>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script src="app.js"></script>
