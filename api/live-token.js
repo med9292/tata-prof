@@ -11,23 +11,30 @@ module.exports = async function handler(req, res) {
   if ((await quota.json()) !== true) return json(res, 429, { error: 'quota' });
 
   const now = Date.now();
+  const liveSetup = {
+    model: 'models/gemini-live-1',
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }, languageCode: 'fr-FR' }
+    },
+    outputAudioTranscription: {},
+    inputAudioTranscription: {},
+    realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
+    systemInstruction: { parts: [{ text: 'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel et expressif, avec des intonations variées, des pauses courtes et une énergie encourageante, sans ton robotique ni exagération. Réponds uniquement en français, avec un humour bienveillant et des réponses courtes adaptées à un élève sénégalais.' }] },
+    contextWindowCompression: { triggerTokens: '20000', slidingWindow: { targetTokens: '6000' } }
+  };
   const tokenRequest = {
     uses: 1,
     expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
     newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
-    liveConnectConstraints: {
-      model: 'gemini-live-1',
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }, languageCode: 'fr-FR' },
-        outputAudioTranscription: {},
-        inputAudioTranscription: {},
-        systemInstruction: { parts: [{ text: 'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel et expressif, avec des intonations variées, des pauses courtes et une énergie encourageante, sans ton robotique ni exagération. Réponds uniquement en français, avec un humour bienveillant et des réponses courtes adaptées à un élève sénégalais.' }] }
-      }
-    }
+    config: { bidiGenerateContentSetup: liveSetup }
   };
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/auth_tokens?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tokenRequest) });
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+    body: JSON.stringify(tokenRequest)
+  });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok || !body.name) { console.error('gemini_token_failed', r.status); return json(res, 502, { error: 'live_token' }); }
+  if (!r.ok || !body.name) { console.error('gemini_token_failed', r.status, body.error?.status || 'unknown'); return json(res, 502, { error: 'live_token' }); }
   return json(res, 200, { token: body.name, expiresAt: tokenRequest.expireTime });
 };

@@ -36,7 +36,15 @@ class GeminiVoice{
    await new Promise((resolve,reject)=>{
     const ws=new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(j.token)}`);this.ws=ws;
     const timer=setTimeout(()=>reject(new Error('live_timeout')),10000);
-    ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/gemini-live-1',generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Aoede'}},languageCode:'fr-FR'}},outputAudioTranscription:{},inputAudioTranscription:{},realtimeInputConfig:{automaticActivityDetection:{disabled:true}},systemInstruction:{parts:[{text:'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel et expressif, avec des intonations variées, des pauses courtes et une énergie encourageante, sans ton robotique ni exagération. Réponds uniquement en français, avec un humour bienveillant et des réponses courtes adaptées à un élève sénégalais.'}]},contextWindowCompression:{triggerTokens:20000,slidingWindow:{targetTokens:6000}}}}));
+    ws.onopen=()=>ws.send(JSON.stringify({setup:{
+     model:'models/gemini-live-1',
+     generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Aoede'}},languageCode:'fr-FR'}},
+     outputAudioTranscription:{},
+     inputAudioTranscription:{},
+     realtimeInputConfig:{automaticActivityDetection:{disabled:true}},
+     systemInstruction:{parts:[{text:'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel et expressif, avec des intonations variées, des pauses courtes et une énergie encourageante, sans ton robotique ni exagération. Réponds uniquement en français, avec un humour bienveillant et des réponses courtes adaptées à un élève sénégalais.'}]},
+     contextWindowCompression:{triggerTokens:'20000',slidingWindow:{targetTokens:'6000'}}
+    }}));
     ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.error){clearTimeout(timer);reject(new Error(m.error.message||'live_api_error'));ws.close();return}if(m.setupComplete){clearTimeout(timer);$('voiceStatus').textContent='Voix naturelle prête';resolve()}this.receive(m)};
     ws.onerror=()=>{clearTimeout(timer);reject(new Error('live_socket'))};ws.onclose=()=>{this.ws=null;this.ready=null};
    });
