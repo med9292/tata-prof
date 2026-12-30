@@ -11,19 +11,28 @@
 <div class="ring"><img src="avatar.jpg" alt="Tata Prof, une professeure souriante portant un hijab bordeaux"></div>
 <div id="cap" aria-live="polite"></div>
 <section id="login">
+<h2 id="authTitle">Connexion</h2>
+<p id="authHelp">Connecte-toi pour retrouver tes révisions.</p>
+<form id="authForm">
 <input id="email" type="email" placeholder="Adresse e-mail" autocomplete="email">
 <input id="pass" type="password" placeholder="Mot de passe (6 caractères minimum)">
-<button id="signin">Se connecter</button><button id="signup" class="sec">Créer un compte</button>
+<div id="loginActions"><button id="signin" type="submit">Se connecter</button><button id="showSignup" type="button" class="sec">Créer un compte</button></div>
+<div id="signupActions" hidden><button id="signup" type="submit">Créer mon compte</button><button id="showSignin" type="button" class="sec">Retour à la connexion</button></div>
+</form>
 </section>
 <section id="home" hidden>
-<div id="voiceControls" hidden><button id="talk" class="sec">Parler à Tata Prof</button><small id="voiceStatus" role="status">Voix Gemini prête</small><button id="voice" class="sec">Voix : Gemini activée</button></div>
-<label class="file">Choisir mon cours (PDF ou photos)<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
+<div id="voiceControls" hidden><button id="talk" class="sec">Parler à Tata Prof</button><small id="voiceStatus" role="status">Voix prête</small><button id="voice" class="sec">Voix active</button></div>
+<label class="file">Choisir un PDF ou des photos<input id="file" type="file" accept="application/pdf,image/*" multiple hidden></label>
+<button id="cameraButton" type="button" class="sec">Prendre une photo</button><input id="camera" type="file" accept="image/*" capture="environment" hidden>
 <div id="names"></div>
+<textarea id="topic" rows="2" placeholder="Ou écris un thème ou un sujet (ex. la photosynthèse)" aria-label="Thème ou sujet à étudier"></textarea>
+<small>Sans document, Tata Prof te préparera un mini-cours puis un quiz.</small>
 <select id="level" aria-label="Niveau"><option>Collège</option><option selected>Lycée</option><option>Enseignement supérieur</option></select>
 <select id="n" aria-label="Nombre de questions"><option value="5">5 questions</option><option value="10" selected>10 questions</option><option value="15">15 questions</option></select>
 <button id="go" disabled>Commencer la révision</button>
 </section>
 <section id="quiz" hidden>
+<details id="lessonPanel" class="lesson" hidden><summary id="lessonTitle">Mini-cours</summary><div id="lessonText"></div></details>
 <textarea id="ans" rows="2" placeholder="Écris ta réponse ici" aria-label="Ta réponse"></textarea>
 <button id="send">Répondre</button><button id="idk" class="sec">Je ne sais pas, explique-moi</button><button id="next" hidden>Question suivante</button>
 </section>

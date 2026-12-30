@@ -16,12 +16,13 @@ module.exports = async function handler(req, res) {
     expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
     newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
     liveConnectConstraints: {
-      model: 'models/gemini-live-1',
+      model: 'gemini-live-1',
       config: {
         responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }, languageCode: 'fr-FR' },
         outputAudioTranscription: {},
         inputAudioTranscription: {},
-        systemInstruction: { parts: [{ text: 'Tu es Tata Prof. Réponds uniquement en français avec une voix féminine chaleureuse, naturelle et encourageante. Sois concise, drôle avec bienveillance et utile à un élève sénégalais.' }] }
+        systemInstruction: { parts: [{ text: 'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel et expressif, avec des intonations variées, des pauses courtes et une énergie encourageante, sans ton robotique ni exagération. Réponds uniquement en français, avec un humour bienveillant et des réponses courtes adaptées à un élève sénégalais.' }] }
       }
     }
   };

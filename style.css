@@ -17,6 +17,11 @@ main{position:relative;max-width:480px;margin:auto;padding:16px}
 input[type=email],input[type=password],textarea,select{width:100%;background:#0005;color:var(--txt);border:1px solid #e9c98a66;border-radius:14px;padding:10px;font:inherit;margin:8px 0}
 button,.file{display:block;width:100%;border:0;border-radius:99px;padding:12px;margin:8px 0;background:linear-gradient(90deg,#f6dfa8,#d9a85f);color:#2b121c;font:600 15px Poppins,system-ui,sans-serif;cursor:pointer}
 button.sec{background:transparent;color:var(--gold);border:1px solid #e9c98a66}
+.lesson{margin:0 0 16px;padding:14px 16px;text-align:left;background:#0005;border:1px solid #e9c98a66;border-radius:16px}
+.lesson summary{color:var(--gold);font-weight:600;cursor:pointer}
+.lesson div{white-space:pre-line;margin-top:10px;max-height:40vh;overflow:auto}
+#topic{text-align:left;min-height:60px}
+#names{overflow-wrap:anywhere;font-size:13px}
 button:disabled{opacity:.45}
 :focus-visible{outline:3px solid var(--hl);outline-offset:2px}
 [hidden]{display:none!important}
