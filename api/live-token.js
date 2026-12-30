@@ -2,6 +2,7 @@ const bearer = req => req.headers.authorization && /^Bearer\s+\S+/i.test(req.hea
 const json = (res, status, body) => res.status(status).json(body);
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
+  if (process.env.VERCEL_ENV === 'preview') return json(res, 503, { error: 'gemini_paused' });
   if (!process.env.GEMINI_API_KEY || !process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY || !bearer(req)) return json(res, 401, { error: 'auth' });
   const authHeaders = { apikey: process.env.SUPABASE_PUBLISHABLE_KEY, Authorization: bearer(req) };
   const who = await fetch(`${process.env.SUPABASE_URL}/auth/v1/user`, { headers: authHeaders });

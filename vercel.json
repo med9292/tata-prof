@@ -1,6 +1,7 @@
 {
   "functions": {
     "api/ai.js": { "maxDuration": 60 },
+    "api/deepgram-ai.js": { "maxDuration": 60 },
     "api/deepgram-transcribe.js": { "maxDuration": 60 }
   }
 }

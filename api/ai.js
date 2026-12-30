@@ -51,6 +51,7 @@ function memoryPrompt(items) {
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
+  if (process.env.VERCEL_ENV === 'preview') return json(res, 503, { error: 'gemini_paused' });
   const body = req.body || {};
   const user = await currentUser(req);
   if (!user) return json(res, 401, { error: 'auth' });
