@@ -35,6 +35,13 @@ module.exports = async function handler(req, res) {
     body: JSON.stringify(tokenRequest)
   });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok || !body.name) { console.error('gemini_token_failed', r.status, body.error?.status || 'unknown'); return json(res, 502, { error: 'live_token' }); }
+  if (!r.ok || !body.name) {
+    const detail = String(body.error?.message || '')
+      .replace(/\b(?:AIza|AQ\.)[A-Za-z0-9._-]+\b/g, '[redacted]')
+      .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[redacted]')
+      .slice(0, 180);
+    console.error('gemini_token_failed', r.status, body.error?.status || 'unknown', detail || 'no_details');
+    return json(res, 502, { error: 'live_token' });
+  }
   return json(res, 200, { token: body.name, expiresAt: tokenRequest.expireTime });
 };
