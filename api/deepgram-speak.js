@@ -1,6 +1,6 @@
 const json = (res, status, body) => res.status(status).json(body);
 const bearer = req => req.headers.authorization && /^Bearer\s+\S+/i.test(req.headers.authorization) ? req.headers.authorization : '';
-const MAX_TEXT_CHARS = 3500;
+const MAX_TEXT_CHARS = 2000;
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'method' });
@@ -22,14 +22,18 @@ module.exports = async function handler(req, res) {
   if (!text) return json(res, 400, { error: 'text' });
   if (text.length > MAX_TEXT_CHARS) return json(res, 413, { error: 'text_too_long' });
 
+  const configuredModel = process.env.DEEPGRAM_TTS_MODEL;
+  const model = configuredModel && configuredModel.startsWith('flux-') ? configuredModel : 'flux-yasmine-fr';
   const params = new URLSearchParams({
-    model: process.env.DEEPGRAM_TTS_MODEL || 'aura-2-agathe-fr',
+    model,
     encoding: 'mp3',
+    speed: '0.95',
+    expressivity: '1',
     mip_opt_out: 'true'
   });
   let upstream;
   try {
-    upstream = await fetch(`https://api.deepgram.com/v1/speak?${params}`, {
+    upstream = await fetch(`https://api.deepgram.com/v2/speak?${params}`, {
       method: 'POST',
       headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
@@ -43,6 +47,7 @@ module.exports = async function handler(req, res) {
     console.error('deepgram_tts_request_failed', upstream.status);
     if (upstream.status === 401 || upstream.status === 403) return json(res, 503, { error: 'deepgram_tts_access' });
     if (upstream.status === 429) return json(res, 503, { error: 'deepgram_tts_limit' });
+    if (upstream.status === 400) return json(res, 503, { error: 'deepgram_tts_model' });
     return json(res, 502, { error: 'deepgram_tts' });
   }
 
