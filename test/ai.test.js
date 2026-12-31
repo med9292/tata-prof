@@ -37,6 +37,7 @@ async function setupSupabaseFetch(url) {
   if (target.includes('/auth/v1/user')) return response(200, { id: 'student-1' });
   if (target.includes('/rest/v1/rpc/consume_quota')) return response(200, true);
   if (target.includes('/rest/v1/conversation_messages')) return response(200, []);
+  if (target.includes('/consume_direct_question')) return response(200, { allowed: true, remaining: 4 });
   throw new Error(`Unexpected fetch: ${target}`);
 }
 
@@ -225,4 +226,52 @@ test('la correction renvoie un sentiment contrôlé pour piloter la voix', async
   assert.deepEqual(schema.properties.emotion.enum, ['neutre', 'encouragement', 'fierte', 'surprise', 'colere']);
   assert.match(sentBody.messages[1].content, /champ emotion/);
   assert.match(sentBody.messages[0].content, /Ne réponds jamais par le plat/);
+});
+
+test('une question directe reçoit une réponse immédiate, sans mini-cours ni quiz imposé', async () => {
+  setupEnv();
+  let sentBody, rpcBody;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes('/consume_direct_question')) { rpcBody = JSON.parse(options.body); return response(200, { allowed: true, remaining: 3 }); }
+    if (target.startsWith('https://api.groq.com/')) {
+      sentBody = JSON.parse(options.body);
+      return response(200, { choices: [{ message: { content: JSON.stringify({ answer: "La Première Guerre mondiale a commencé en 1914 : l'assassinat de l'archiduc François-Ferdinand a déclenché une réaction en chaîne entre les alliances européennes.", emotion: 'encouragement' }) } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'direct', question: 'Pourquoi la Première Guerre mondiale a-t-elle commencé ?', profile: { display_name: 'Mohamed', gender: 'homme', language: 'Français' } }), res);
+  assert.equal(res.statusCode, 200);
+  const parsed = JSON.parse(res.body.text);
+  assert.equal(parsed.kind, 'question');
+  assert.equal(parsed.remaining, 3);
+  assert.equal(parsed.emotion, 'encouragement');
+  assert.match(parsed.answer, /1914/);
+  assert.deepEqual(rpcBody, { p_clarification: false });
+  const schema = sentBody.response_format.json_schema.schema;
+  assert.deepEqual(schema.required, ['answer', 'emotion']);
+  const prompt = sentBody.messages[1].content;
+  assert.match(prompt, /MODE QUESTIONS DIRECTES/);
+  assert.match(prompt, /ne transforme jamais cette question en mini-cours/);
+  assert.match(prompt, /ne pose aucune question pour tester la compréhension/);
+  assert.match(sentBody.messages[0].content, /PERSONNALITÉ — PROFESSEUR EXPRESSIF/);
+});
+
+test('une précision sur une réponse ne consomme pas de question du pack', async () => {
+  setupEnv();
+  let rpcBody;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes('/consume_direct_question')) { rpcBody = JSON.parse(options.body); return response(200, { allowed: true, kind: 'clarification', remaining: 3 }); }
+    if (target.startsWith('https://api.groq.com/')) {
+      return response(200, { choices: [{ message: { content: JSON.stringify({ answer: 'Précisément : les alliances ont transformé un conflit local en guerre européenne.', emotion: 'neutre' }) } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'direct', question: 'Tu peux préciser le rôle des alliances ?', clarification: true, profile: { display_name: 'Mohamed', language: 'Français' } }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body.text).kind, 'clarification');
+  assert.deepEqual(rpcBody, { p_clarification: true });
 });

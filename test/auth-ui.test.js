@@ -28,7 +28,7 @@ test('l’accueil conserve ses choix de révision et seulement le bouton de lanc
   const end = html.indexOf('</section>', start);
   assert.ok(start >= 0 && end > start, 'la section d’accueil existe');
   const home = html.slice(start, end);
-  for (const text of ['Comment veux-tu réviser ?', 'Importer un cours PDF', 'Photographier un cours', 'Réviser un thème']) {
+  for (const text of ['Comment veux-tu réviser ?', 'Importer un cours PDF', 'Photographier un cours', 'Poser une question à Tata Prof']) {
     assert.ok(home.includes(text), `le texte « ${text} » appartient à l’accueil authentifié`);
   }
   assert.match(home, /<button id="go" disabled>Commencer la révision<\/button>/);
@@ -103,4 +103,24 @@ test('survol et lueur sur les boutons et les champs de saisie', () => {
   assert.match(css, /:focus\{border-color:var\(--gold\);box-shadow:[^}]*#b9812e/);
   assert.match(css, /\.mic-button\{[^}]*linear-gradient\(135deg,var\(--burgundy\)/);
   assert.match(css, /\.mic-button\.listening\{/);
+});
+
+test('questions directes : carte avec micro, fil de réponse et suivi dans la même vue', () => {
+  assert.match(html, /<textarea id="directQuestion"/);
+  assert.match(html, /<button id="directQuestionVoice"[^>]*class="mic-button mic-compact"/);
+  assert.match(html, /<button id="askDirect"[^>]*disabled>Obtenir ma réponse/);
+  assert.match(html, /<section id="direct" class="view panel" hidden>/);
+  assert.match(html, /<div id="directThread"/);
+  assert.match(html, /<textarea id="directFollowup"/);
+  assert.match(html, /<button id="directFollowupVoice"[^>]*class="mic-button mic-compact"/);
+  assert.doesNotMatch(html, /id="topic"/);
+  assert.match(app, /startListening\(target = \{ buttonId: 'answerVoice'/);
+  assert.match(app, /field\.dispatchEvent\(new Event\('input'/);
+  assert.match(app, /action: 'direct'/);
+  assert.match(app, /clarification: true/);
+  assert.match(app, /directQuestions|pack de 5|5 questions/);
+  assert.match(app, /showView\('direct'\)/);
+  assert.doesNotMatch(app, /action: 'topic'/);
+  assert.match(css, /\.question-input-row\{display:flex/);
+  assert.match(css, /\.direct-thread\{display:grid/);
 });

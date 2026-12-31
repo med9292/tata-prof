@@ -2,8 +2,10 @@ const $ = id => document.getElementById(id);
 const QUESTION_COUNT = 10;
 let files = [], course = '', qs = [], i = 0, tries = 0, points = 0, weak = [], voice = true, level = '', sessionId = null, signedInUser = null, sessionMode = 'topic';
 const PAGE_VIEWS = ['home', 'courses', 'progress', 'profile'];
+const ALL_PAGES = [...PAGE_VIEWS, 'quiz', 'end', 'direct'];
 const courseCache = new Map();
 let accountWallet = null, pendingStart = null, pendingOrderKey = null, sessionProfileSnapshot = {};
+let directTurns = [], directRemaining = null;
 
 function mood(value) { $('app').className = value; }
 const VOICE_EMOTIONS = ['neutre', 'encouragement', 'fierte', 'surprise', 'colere'];
@@ -290,12 +292,12 @@ function showView(view) {
   if (!signedInUser) {
     $('app').dataset.authState = 'signed-out';
     $('login').hidden = false;
-    for (const page of [...PAGE_VIEWS, 'quiz', 'end']) $(page).hidden = true;
+    for (const page of ALL_PAGES) $(page).hidden = true;
     setNavVisible(false);
     return false;
   }
-  const target = [...PAGE_VIEWS, 'quiz', 'end'].includes(view) ? view : 'home';
-  for (const page of [...PAGE_VIEWS, 'quiz', 'end']) $(page).hidden = page !== target;
+  const target = ALL_PAGES.includes(view) ? view : 'home';
+  for (const page of ALL_PAGES) $(page).hidden = page !== target;
   setNavVisible(!!signedInUser && PAGE_VIEWS.includes(target));
   document.querySelectorAll('.nav-item').forEach(button => {
     const active = button.dataset.view === target;
@@ -457,7 +459,7 @@ class DeepgramVoice {
     utterance.onerror = () => setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error');
     window.speechSynthesis.cancel(); window.speechSynthesis.speak(utterance);
   }
-  async startListening() {
+  async startListening(target = { buttonId: 'answerVoice', labelId: 'answerVoiceLabel', fieldId: 'ans', idleLabel: 'Parler à Tata Prof', doneMessage: 'Relis-la puis appuie sur « Répondre ».' }) {
     if (this.recorder?.state === 'recording') { this.recorder.stop(); return; }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('microphone_unavailable');
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -468,8 +470,9 @@ class DeepgramVoice {
     recorder.onstop = async () => {
       const blob = new Blob(this.chunks, { type: recorder.mimeType || 'audio/webm' });
       this.stream?.getTracks().forEach(track => track.stop()); this.stream = null; this.recorder = null; this.chunks = [];
-      $('answerVoice').disabled = true; $('answerVoice').classList.remove('listening');
-      const micLabel = $('answerVoiceLabel'); if (micLabel) micLabel.textContent = 'Transcription…';
+      const btn = $(target.buttonId), lbl = target.labelId ? $(target.labelId) : null;
+      if (btn) { btn.disabled = true; btn.classList.remove('listening'); }
+      if (lbl) lbl.textContent = 'Transcription…';
       setVoiceStatus('Transcription Deepgram avec détection de langue…', 'listening');
       try {
         if (!blob.size) throw new Error('empty_audio');
@@ -480,16 +483,19 @@ class DeepgramVoice {
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.error || 'deepgram_stt');
         if (!result.text) { setVoiceStatus('Je n’ai pas reconnu de mots. Réessaie en parlant plus près du micro.', 'error'); return; }
-        const answer = $('ans'); answer.value = `${answer.value.trim()}${answer.value.trim() ? ' ' : ''}${result.text}`; answer.focus();
+        const field = $(target.fieldId); field.value = `${field.value.trim()}${field.value.trim() ? ' ' : ''}${result.text}`; field.focus();
+        field.dispatchEvent(new Event('input', { bubbles: true }));
         const language = result.detectedLanguage ? ` · langue détectée : ${result.detectedLanguage}` : '';
-        setVoiceStatus(`Transcription Deepgram prête${language}. Relis-la puis appuie sur « Répondre ».`, 'connected');
+        setVoiceStatus(`Transcription Deepgram prête${language}. ${target.doneMessage || 'Relis-la puis continue.'}`, 'connected');
       } catch (error) {
         console.error('deepgram_stt_failed', String(error?.message || error));
         setVoiceStatus('Transcription indisponible. Vérifie le micro et réessaie.', 'error');
-      } finally { $('answerVoice').disabled = false; const lbl = $('answerVoiceLabel'); if (lbl) lbl.textContent = 'Parler à Tata Prof'; }
+      } finally { const b2 = $(target.buttonId), l2 = target.labelId ? $(target.labelId) : null; if (b2) b2.disabled = false; if (l2) l2.textContent = target.idleLabel || 'Dicter'; }
     };
-    recorder.start(); $('answerVoice').classList.add('listening');
-    const startLabel = $('answerVoiceLabel'); if (startLabel) startLabel.textContent = 'Arrêter la dictée';
+    recorder.start();
+    const startBtn = $(target.buttonId), startLabel = target.labelId ? $(target.labelId) : null;
+    if (startBtn) startBtn.classList.add('listening');
+    if (startLabel) startLabel.textContent = 'Arrêter la dictée';
     setVoiceStatus('Écoute… appuie sur « Arrêter la dictée » quand tu as fini.', 'listening');
   }
   stopListening() { if (this.recorder?.state === 'recording') this.recorder.stop(); }
@@ -539,9 +545,9 @@ function clearPersonalUi() {
   files = []; course = ''; qs = []; i = 0; tries = 0; points = 0; weak = []; level = '';
   sessionId = null; sessionMode = 'topic'; sessionProfileSnapshot = {}; pendingStart = null; pendingOrderKey = null; accountWallet = null;
   courseCache.clear(); applyProfile({});
-  for (const page of [...PAGE_VIEWS, 'quiz', 'end']) $(page).hidden = true;
+  for (const page of ALL_PAGES) $(page).hidden = true;
   setNavVisible(false);
-  $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('topic').value = '';
+  $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('directQuestion').value = ''; $('directFollowup').value = ''; $('directThread').replaceChildren(); directTurns = []; directRemaining = null; updateDirectQuota();
   $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
   $('answerVoice').classList.remove('listening'); const micReset = $('answerVoiceLabel'); if (micReset) micReset.textContent = 'Parler à Tata Prof'; $('answerVoice').disabled = false;
@@ -578,14 +584,15 @@ db.auth.onAuthStateChange((event, session) => {
 
 function updateCourseInputs() {
   $('names').textContent = files.map(file => file.name).join(', ');
-  $('go').disabled = !files.length && !$('topic').value.trim();
+  $('go').disabled = !files.length;
 }
 $('file').onchange = event => { files = [...event.target.files]; updateCourseInputs(); event.target.value = ''; };
 $('camera').onchange = event => { if (event.target.files?.length) files = [...files, ...event.target.files]; updateCourseInputs(); event.target.value = ''; };
 $('cameraButton').onclick = () => $('camera').click();
-$('topic').oninput = updateCourseInputs;
+$('directQuestion').addEventListener('input', () => { $('askDirect').disabled = !$('directQuestion').value.trim(); });
+$('directFollowup').addEventListener('input', () => { $('askFollowup').disabled = !$('directFollowup').value.trim(); });
 $('again').addEventListener('click', () => {
-  files = []; $('camera').value = ''; $('topic').value = ''; $('lessonPanel').hidden = true; $('lessonPanel').open = false;
+  files = []; $('camera').value = ''; $('lessonPanel').hidden = true; $('lessonPanel').open = false;
   sessionId = null; $('names').textContent = ''; updateCourseInputs(); showView('home');
 });
 $('voice').onclick = () => {
@@ -608,8 +615,7 @@ async function toJpeg(file) {
 async function readCourse(userId = signedInUser?.id) {
   if (!userId || signedInUser?.id !== userId) return '';
   let text = '', images = [];
-  const topic = $('topic').value.trim();
-  if (topic) text = `Sujet prioritaire demandé par l'élève : ${topic}\n\n`;
+  const topic = '';
   for (const file of files) {
     if (signedInUser?.id !== userId) return '';
     if (file.type === 'application/pdf') {
@@ -639,6 +645,67 @@ async function readCourse(userId = signedInUser?.id) {
   return text.slice(0, 60000);
 }
 
+
+function updateDirectQuota() {
+  const el = $('directQuota'); if (!el) return;
+  if (directRemaining === null || directRemaining === undefined) { el.textContent = ''; return; }
+  const n = Number(directRemaining);
+  el.textContent = n > 0 ? `Plus que ${n} question${n > 1 ? 's' : ''} indépendante${n > 1 ? 's' : ''} dans ce pack de 5. Les précisions sur une réponse ne comptent pas.` : 'Ton pack de 5 questions est épuisé. Les précisions sur la dernière réponse restent possibles.';
+}
+function renderDirectTurn(turn) {
+  const card = document.createElement('article'); card.className = 'direct-turn';
+  const kind = document.createElement('span'); kind.className = 'direct-kind';
+  kind.textContent = turn.kind === 'clarification' ? 'Précision — hors pack' : 'Question indépendante';
+  const q = document.createElement('p'); q.className = 'direct-q'; q.textContent = turn.question;
+  const a = document.createElement('p'); a.className = 'direct-a'; a.textContent = turn.answer;
+  card.append(kind, q, a); $('directThread').append(card);
+}
+async function askDirectQuestion(question, { clarification = false } = {}) {
+  const userId = signedInUser?.id;
+  if (!userId || !question.trim()) return;
+  if (voice) voiceAgent.unlockAudio();
+  $('directStatus').textContent = 'Tata Prof réfléchit à ta question…';
+  try {
+    const result = parse(await ai({ action: 'direct', question: question.trim(), clarification, profile: currentProfile() }));
+    if (signedInUser?.id !== userId) return;
+    if (!result || typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('direct_response');
+    const turn = { question: question.trim(), answer: result.answer, kind: result.kind === 'clarification' ? 'clarification' : 'question' };
+    directTurns.push(turn); renderDirectTurn(turn);
+    if (result.remaining !== undefined && result.remaining !== null) directRemaining = result.remaining;
+    updateDirectQuota();
+    $('directStatus').textContent = '';
+    say(result.answer, VOICE_EMOTIONS.includes(result.emotion) ? result.emotion : 'encouragement');
+  } catch (error) {
+    if (signedInUser?.id !== userId) return;
+    if (error?.code === 'insufficient_credits' || error?.code === 'quota') { $('directStatus').textContent = 'Ton pack de questions est épuisé. Un crédit = 1 cours complet ou 5 questions indépendantes.'; showInsufficientCredits(); }
+    else if (error?.code === 'insufficient_direct_questions') { $('directStatus').textContent = 'Ton pack de 5 questions indépendantes est épuisé. Les demandes de précision sur la dernière réponse restent gratuites.'; }
+    else { $('directStatus').textContent = 'Impossible de répondre pour le moment. Réessaie dans quelques instants.'; console.error('direct_question_failed', String(error?.code || error)); }
+  }
+}
+$('askDirect').onclick = async () => {
+  const question = $('directQuestion').value.trim();
+  if (!question) return;
+  $('directQuestion').value = ''; $('askDirect').disabled = true;
+  showView('direct');
+  await askDirectQuestion(question);
+};
+$('askFollowup').onclick = async () => {
+  const question = $('directFollowup').value.trim();
+  if (!question) return;
+  $('directFollowup').value = ''; $('askFollowup').disabled = true;
+  await askDirectQuestion(question, { clarification: true });
+};
+$('directBack').onclick = () => showView('home');
+async function dictateTo(buttonId, labelId, fieldId, doneMessage) {
+  try { await voiceAgent.startListening({ buttonId, labelId, fieldId, idleLabel: 'Dicter', doneMessage }); }
+  catch (error) {
+    console.warn('dictation_unavailable', String(error?.message || error));
+    setVoiceStatus(error?.name === 'NotAllowedError' ? 'Autorise l’accès au microphone puis réessaie.' : 'Microphone indisponible dans ce navigateur.', 'error');
+  }
+}
+$('directQuestionVoice').onclick = () => dictateTo('directQuestionVoice', 'directQuestionVoiceLabel', 'directQuestion', 'Relis ta question puis appuie sur « Obtenir ma réponse ».');
+$('directFollowupVoice').onclick = () => dictateTo('directFollowupVoice', 'directFollowupVoiceLabel', 'directFollowup', 'Relis ta demande puis appuie sur « Envoyer ».');
+
 $('go').onclick = async () => {
   const userId = signedInUser?.id;
   if (!userId) return;
@@ -648,37 +715,27 @@ $('go').onclick = async () => {
   if (pendingStart) {
     $('go').disabled = true;
     try { await launchPendingStart(); } catch (error) { if (signedInUser?.id === userId) fail(error); }
-    finally { $('go').disabled = !pendingStart && !files.length && !$('topic').value.trim(); }
+    finally { $('go').disabled = !pendingStart && !files.length; }
     return;
   }
-  const topic = $('topic').value.trim(), topicOnly = !files.length;
-  if (topicOnly && !topic) return;
+  if (!files.length) return;
   if (accountWallet && accountWallet.free_experience_used && Number(accountWallet.credits_balance) <= 0) return showInsufficientCredits();
   $('go').disabled = true; level = savedProfile.level;
-  sessionMode = topicOnly ? 'topic' : files.some(file => file.type.startsWith('image/')) && !files.some(file => file.type === 'application/pdf') ? 'photo' : 'document';
+  sessionMode = files.some(file => file.type.startsWith('image/')) && !files.some(file => file.type === 'application/pdf') ? 'photo' : 'document';
   sessionProfileSnapshot = { ...savedProfile, level };
   try {
-    if (topicOnly) {
-      showView('home'); say(`Je te prépare un mini-cours sur ${topic}.`);
-      const generated = parse(await ai({ action: 'topic', mode: 'topic', topic, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
-      if (signedInUser?.id !== userId) return;
-      if (!generated?.lesson || !Array.isArray(generated.questions) || !generated.questions.length) throw new Error('topic_response');
-      course = generated.lesson; qs = generated.questions;
-      $('lessonTitle').textContent = `Mini-cours : ${topic}`; $('lessonText').textContent = course; $('lessonPanel').open = true; $('lessonPanel').hidden = false;
-    } else {
-      $('lessonPanel').hidden = true; $('lessonPanel').open = false;
-      say('Je lis ton cours. Je n’utiliserai que les éléments visibles ou lisibles.');
-      course = await readCourse(userId); if (signedInUser?.id !== userId) return;
-      if (!course.trim()) throw new Error('empty_course');
-      qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
-      if (signedInUser?.id !== userId) return;
-    }
-    const title = (topic || files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
+    $('lessonPanel').hidden = true; $('lessonPanel').open = false;
+    say('Je lis ton cours. Je n’utiliserai que les éléments visibles ou lisibles.');
+    course = await readCourse(userId); if (signedInUser?.id !== userId) return;
+    if (!course.trim()) throw new Error('empty_course');
+    qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
+    if (signedInUser?.id !== userId) return;
+    const title = (files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
     if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
     if (signedInUser?.id !== userId) return;
     await prepareAndStartSession({ title, level, course, questions: qs, mode: sessionMode, profile: sessionProfileSnapshot, userId });
   } catch (error) { if (signedInUser?.id === userId) fail(error); }
-  finally { $('go').disabled = !pendingStart && !files.length && !$('topic').value.trim(); }
+  finally { $('go').disabled = !pendingStart && !files.length; }
 };
 function lock(locked) { $('send').disabled = $('idk').disabled = locked; }
 function ask() {

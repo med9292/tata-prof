@@ -395,3 +395,55 @@ REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated
 -- Indexes de résultats et de journal (migration 20261231140743)
 CREATE INDEX IF NOT EXISTS results_user_created_idx ON public.results (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS course_ledger_session_created_idx ON public.course_ledger (session_id, created_at DESC);
+
+-- Questions directes : 1 crédit = 5 questions indépendantes (migration direct_questions_pack_of_5)
+-- Les précisions sur une réponse déjà fournie (p_clarification = true) ne consomment rien.
+-- Le compte de test du propriétaire reste exempté, comme pour start_course.
+ALTER TABLE public.course_wallets
+  ADD COLUMN IF NOT EXISTS direct_questions_remaining integer NOT NULL DEFAULT 0 CHECK (direct_questions_remaining >= 0);
+
+CREATE OR REPLACE FUNCTION public.consume_direct_question(p_clarification boolean DEFAULT false)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_wallet public.course_wallets%ROWTYPE;
+  v_is_exempt boolean := false;
+  v_balance integer;
+BEGIN
+  IF v_user_id IS NULL THEN RAISE EXCEPTION 'authentication required' USING ERRCODE = '42501'; END IF;
+  SELECT EXISTS (SELECT 1 FROM auth.users WHERE id = v_user_id AND lower(email) = 'wlhabib92@gmail.com') INTO v_is_exempt;
+  INSERT INTO public.course_wallets (user_id) VALUES (v_user_id) ON CONFLICT (user_id) DO NOTHING;
+  SELECT * INTO v_wallet FROM public.course_wallets WHERE user_id = v_user_id FOR UPDATE;
+  IF v_is_exempt THEN
+    RETURN jsonb_build_object('allowed', true, 'kind', CASE WHEN COALESCE(p_clarification,false) THEN 'clarification' ELSE 'question' END, 'remaining', 999, 'credits_remaining', v_wallet.credits_balance);
+  END IF;
+  IF COALESCE(p_clarification,false) THEN
+    RETURN jsonb_build_object('allowed', true, 'kind', 'clarification', 'remaining', v_wallet.direct_questions_remaining, 'credits_remaining', v_wallet.credits_balance);
+  END IF;
+  IF v_wallet.direct_questions_remaining > 0 THEN
+    UPDATE public.course_wallets SET direct_questions_remaining = direct_questions_remaining - 1, updated_at = now() WHERE user_id = v_user_id RETURNING direct_questions_remaining, credits_balance INTO v_balance, v_wallet.credits_balance;
+    RETURN jsonb_build_object('allowed', true, 'kind', 'question', 'remaining', v_balance, 'credits_remaining', v_wallet.credits_balance);
+  END IF;
+  IF NOT v_wallet.free_experience_used THEN
+    UPDATE public.course_wallets SET free_experience_used = true, direct_questions_remaining = 4, updated_at = now() WHERE user_id = v_user_id RETURNING direct_questions_remaining, credits_balance INTO v_balance, v_wallet.credits_balance;
+    INSERT INTO public.course_ledger (user_id, delta, entry_type, idempotency_key, metadata)
+    VALUES (v_user_id, 0, 'free_experience', 'direct-pack-free:' || v_user_id::text, jsonb_build_object('kind', 'direct_questions_pack', 'questions', 5))
+    ON CONFLICT (user_id, idempotency_key) DO NOTHING;
+    RETURN jsonb_build_object('allowed', true, 'kind', 'question', 'remaining', v_balance, 'credits_remaining', v_wallet.credits_balance);
+  END IF;
+  IF v_wallet.credits_balance > 0 THEN
+    UPDATE public.course_wallets SET credits_balance = credits_balance - 1, direct_questions_remaining = 5, updated_at = now() WHERE user_id = v_user_id RETURNING direct_questions_remaining, credits_balance INTO v_balance, v_wallet.credits_balance;
+    INSERT INTO public.course_ledger (user_id, delta, entry_type, idempotency_key, metadata)
+    VALUES (v_user_id, -1, 'course_consumption', 'direct-pack-' || gen_random_uuid()::text, jsonb_build_object('kind', 'direct_questions_pack', 'questions', 5))
+    ON CONFLICT (user_id, idempotency_key) DO NOTHING;
+    RETURN jsonb_build_object('allowed', true, 'kind', 'question', 'remaining', v_balance, 'credits_remaining', v_wallet.credits_balance);
+  END IF;
+  RETURN jsonb_build_object('allowed', false, 'reason', 'insufficient_direct_questions', 'remaining', 0, 'credits_remaining', v_wallet.credits_balance);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.consume_direct_question(boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.consume_direct_question(boolean) TO authenticated;
