@@ -263,12 +263,20 @@ DECLARE
   v_delta integer;
   v_balance integer;
   v_is_free boolean;
+  v_is_exempt boolean := false;
 BEGIN
   IF v_user_id IS NULL THEN RAISE EXCEPTION 'authentication required' USING ERRCODE = '42501'; END IF;
   IF p_session_id IS NULL OR p_idempotency_key IS NULL OR char_length(p_idempotency_key) NOT BETWEEN 8 AND 160 THEN
     RAISE EXCEPTION 'invalid session or idempotency key' USING ERRCODE = '22023';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_user_id::text || ':' || p_idempotency_key, 0));
+
+  -- Compte de test du propriétaire (wlhabib92@gmail.com) : exempté de la limite
+  -- « 1 séance gratuite puis paiement ». Les autres comptes gardent la règle.
+  SELECT EXISTS (
+    SELECT 1 FROM auth.users
+    WHERE id = v_user_id AND lower(email) = 'wlhabib92@gmail.com'
+  ) INTO v_is_exempt;
 
   SELECT * INTO v_session FROM public.study_sessions
   WHERE id = p_session_id AND user_id = v_user_id FOR UPDATE;
@@ -297,7 +305,11 @@ BEGIN
 
   INSERT INTO public.course_wallets (user_id) VALUES (v_user_id) ON CONFLICT (user_id) DO NOTHING;
   SELECT * INTO v_wallet FROM public.course_wallets WHERE user_id = v_user_id FOR UPDATE;
-  IF NOT v_wallet.free_experience_used THEN
+  IF v_is_exempt THEN
+    -- Accès libre et illimité pour le compte de test : aucune consommation.
+    v_type := 'free_experience'; v_delta := 0; v_is_free := true;
+    SELECT credits_balance INTO v_balance FROM public.course_wallets WHERE user_id = v_user_id;
+  ELSIF NOT v_wallet.free_experience_used THEN
     v_type := 'free_experience'; v_delta := 0; v_is_free := true;
     UPDATE public.course_wallets SET free_experience_used = true, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
   ELSIF v_wallet.credits_balance > 0 THEN
