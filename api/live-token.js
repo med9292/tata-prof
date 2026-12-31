@@ -3,12 +3,14 @@ const json = (res, status, body) => res.status(status).json(body);
 const cut = (value, length) => String(value || '').slice(0, length).replace(/[\r\n<>\u0000-\u001f\u007f]/g, ' ').trim();
 function voiceProfile(profile = {}) {
   const name = cut(profile.display_name, 80);
-  const language = cut(profile.language, 40) || 'Français';
+  // Deux langues uniquement : français (par défaut) et arabe.
+  const rawLanguage = cut(profile.language, 40);
+  const language = ['العربية', 'ar', 'Arabe'].includes(rawLanguage) ? 'العربية' : 'Français';
   const country = cut(profile.country, 80) || 'Sénégal';
   const level = cut(profile.level, 40) || 'Lycée';
   const className = cut(profile.class_name, 80);
   const track = cut(profile.track, 80);
-  const languageCode = ({ Français: 'fr-FR', English: 'en-US', 'العربية': 'ar-EG' })[language];
+  const languageCode = ({ Français: 'fr-FR', 'العربية': 'ar-EG' })[language];
   const instruction = [
     'Tu es Tata Prof, une professeure de révision chaleureuse, vivante, encourageante et précise. Parle naturellement, avec des réponses courtes et un ton bienveillant.',
     `Réponds exclusivement dans la langue choisie par l'élève : ${language}.`,

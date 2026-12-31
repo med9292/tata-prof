@@ -46,15 +46,15 @@ test('configure la voix selon le prénom, la langue, la classe et la filière du
   await liveTokenHandler({
     method: 'POST',
     headers: { authorization: 'Bearer student-session' },
-    body: { profile: { display_name: 'Abdou', language: 'English', country: 'Sénégal', level: 'Lycée', class_name: 'Terminale', track: 'Série S' } }
+    body: { profile: { display_name: 'Abdou', language: 'العربية', country: 'Sénégal', level: 'Lycée', class_name: 'Terminale', track: 'Série S' } }
   }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.languageCode, 'en-US');
-  assert.match(res.body.systemInstruction, /English/);
+  assert.equal(res.body.languageCode, 'ar-EG');
+  assert.match(res.body.systemInstruction, /العربية/);
   assert.match(res.body.systemInstruction, /Abdou/);
   assert.match(res.body.systemInstruction, /Terminale/);
   assert.match(res.body.systemInstruction, /Série S/);
-  assert.equal(tokenRequest.config.bidiGenerateContentSetup.generationConfig.speechConfig.languageCode, 'en-US');
+  assert.equal(tokenRequest.config.bidiGenerateContentSetup.generationConfig.speechConfig.languageCode, 'ar-EG');
   assert.match(tokenRequest.config.bidiGenerateContentSetup.systemInstruction.parts[0].text, /Appelle systématiquement.*Abdou/);
 });

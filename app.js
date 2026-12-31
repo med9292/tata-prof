@@ -60,11 +60,14 @@ function fail(error) {
 
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const authHeader = session => session ? { Authorization: `Bearer ${session.access_token}` } : {};
+// Deux langues uniquement dans le profil : français (par défaut) et arabe.
+// Toute ancienne valeur (anglais, wolof…) retombe sur le français.
+function profileLanguage(value) { return value === 'العربية' || value === 'ar' || value === 'Arabe' ? 'العربية' : 'Français'; }
 function currentProfile() {
   return {
     display_name: $('profileName').value.trim(),
     gender: ['homme', 'femme'].includes($('profileGender')?.value) ? $('profileGender').value : '',
-    language: $('profileLanguage').value || 'Français',
+    language: profileLanguage($('profileLanguage').value),
     country: $('profileCountry').value.trim() || 'Sénégal',
     level: $('profileLevel').value || 'Lycée',
     class_name: $('profileClass').value.trim(),
@@ -137,7 +140,7 @@ function agreedWelcome(profile = {}) {
 function applyProfile(profile = {}) {
   $('profileName').value = profile.display_name || '';
   if ($('profileGender')) $('profileGender').value = ['homme', 'femme'].includes(profile.gender) ? profile.gender : '';
-  $('profileLanguage').value = profile.language || 'Français';
+  $('profileLanguage').value = profileLanguage(profile.language);
   $('profileCountry').value = profile.country || 'Sénégal';
   $('profileLevel').value = profile.level || 'Lycée';
   $('profileClass').value = profile.class_name || '';
@@ -736,7 +739,9 @@ class DeepgramVoice {
   }
   clearAudio() { this.requestId++; this.stopPlayback(); if (this.media) { try { this.media.pause(); } catch {} this.media.src = ''; this.media = null; } window.speechSynthesis?.cancel(); }
   async fetchSpeechBuffer(text, language, emotion = 'neutre') {
-    if (!['Français', 'English'].includes(language)) return null;
+    // Deepgram Flux ne propose pas de voix arabe : seul le français passe par
+    // Deepgram. L'arabe est prononcé par la voix arabe du navigateur.
+    if (language !== 'Français') return null;
     const { data } = await db.auth.getSession(); if (!data.session) throw new Error('auth');
     const response = await fetch('/api/deepgram-speak', {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader(data.session) },
@@ -764,7 +769,9 @@ class DeepgramVoice {
     const requestId = ++this.requestId; this.stopPlayback();
     const profile = currentProfile();
     const voiceEmotion = validEmotion(emotion);
-    if (!['Français', 'English'].includes(profile.language)) return this.speakWithBrowser(text, profile.language, voiceEmotion);
+    // Français : voix Deepgram émotionnelle. Arabe : voix arabe du navigateur
+    // (Deepgram Flux n'a pas de voix arabe) — la réponse est donc toujours dite.
+    if (profile.language !== 'Français') return this.speakWithBrowser(text, profile.language, voiceEmotion);
     try {
       const buffer = await this.fetchSpeechBuffer(text, profile.language, voiceEmotion);
       if (!buffer) return this.speakWithBrowser(text, profile.language, voiceEmotion);
@@ -784,7 +791,7 @@ class DeepgramVoice {
         await this.playAudioBlob(new Blob([buffer], { type: 'audio/mpeg' }));
         if (requestId !== this.requestId || !voice) { this.clearAudio(); return; }
       }
-      setVoiceStatus(`Voix Deepgram ${profile.language === 'Français' ? 'Flux · Yasmine' : 'Flux · Hannah'} active`, 'connected');
+      setVoiceStatus('Voix Deepgram Flux · Yasmine active', 'connected');
     } catch (error) {
       if (requestId === this.requestId) {
         console.error('deepgram_tts_failed', String(error?.message || error));
@@ -795,21 +802,28 @@ class DeepgramVoice {
   }
   speakWithBrowser(text, language, emotion = 'neutre') {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-      setVoiceStatus('La voix Deepgram ne prend pas en charge cette langue.', 'error'); return;
+      setVoiceStatus('Aucune voix disponible sur cet appareil pour cette langue.', 'error'); return;
     }
     // Repli navigateur : débit POSÉ et découpage en phrases, pour que chaque
     // phrase soit prononcée avec sa pause naturelle au lieu d'un débit continu.
     const delivery = { neutre: { pitch: 1, rate: 0.9 }, encouragement: { pitch: 1.1, rate: 0.92 }, fierte: { pitch: 1.2, rate: 0.95 }, surprise: { pitch: 1.35, rate: 0.95 }, colere: { pitch: 0.85, rate: 1.0 } }[validEmotion(emotion)];
     const sentences = String(text).replace(/\s+/g, ' ').trim().split(/(?<=[.!?…])\s+/).map(part => part.trim()).filter(Boolean).slice(0, 24);
+    // Choisir explicitement une voix arabe quand la langue est l'arabe :
+    // sans cela, le navigateur peut prononcer l'arabe avec une voix française
+    // (ou rester muet), ce qui donnait l'impression qu'il « ne parlait pas arabe ».
+    const isArabic = language === 'العربية' || language === 'ar' || language === 'Arabe';
+    const arabicVoice = isArabic ? window.speechSynthesis.getVoices().find(v => /^ar([-_]|$)/i.test(v.lang) || /arab/i.test(v.name)) : null;
     window.speechSynthesis.cancel();
     sentences.forEach((sentence, index) => {
       const utterance = new SpeechSynthesisUtterance(sentence.slice(0, 500));
-      utterance.lang = ({ العربية: 'ar', Wolof: 'wo-SN' })[language] || language;
+      utterance.lang = isArabic ? 'ar-SA' : 'fr-FR';
+      if (arabicVoice) utterance.voice = arabicVoice;
       utterance.pitch = delivery.pitch; utterance.rate = delivery.rate;
-      if (index === 0) utterance.onstart = () => setVoiceStatus('Voix du navigateur · Deepgram ne prend pas encore en charge cette langue.', 'connected');
+      if (index === 0) utterance.onstart = () => setVoiceStatus(isArabic ? 'Voix arabe du navigateur active' : 'Voix du navigateur active', 'connected');
       utterance.onerror = event => { if (event?.error !== 'interrupted' && event?.error !== 'canceled') setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error'); };
       window.speechSynthesis.speak(utterance);
     });
+    if (isArabic && !arabicVoice) setVoiceStatus('Aucune voix arabe installée sur cet appareil : la réponse reste affichée. Installe une voix arabe dans les réglages de ton téléphone.', 'error');
   }
   async startListening(target = { buttonId: 'answerVoice', labelId: 'answerVoiceLabel', fieldId: 'ans', idleLabel: 'Parler à Tata Prof', doneMessage: 'Relis-la puis appuie sur « Répondre ».' }) {
     if (this.recorder?.state === 'recording') { this.recorder.stop(); return; }

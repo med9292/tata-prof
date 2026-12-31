@@ -248,3 +248,19 @@ test('réponse orale garantie : la réponse directe est toujours prononcée, mê
   // La question directe prononce bien sa réponse avec l'émotion renvoyée par l'IA.
   assert.match(app, /say\(result\.answer, VOICE_EMOTIONS\.includes\(result\.emotion\) \? result\.emotion : 'encouragement'\);/);
 });
+
+test('deux langues seulement : français par défaut et arabe, voix arabe explicite', () => {
+  // Le profil ne propose plus que Français et العربية (anglais/wolof supprimés).
+  assert.match(html, /<select id="profileLanguage"><option value="Français" selected>Français<\/option><option value="العربية">العربية<\/option><\/select>/);
+  assert.doesNotMatch(html, /value="English"|value="Wolof"/);
+  assert.doesNotMatch(app, /English|Wolof|wo-SN|flux-hannah/);
+  // Toute ancienne valeur retombe sur le français ; seule l'arabe est conservée.
+  assert.match(app, /function profileLanguage\(value\) \{ return value === 'العربية' \|\| value === 'ar' \|\| value === 'Arabe' \? 'العربية' : 'Français'; \}/);
+  assert.match(app, /\$\('profileLanguage'\)\.value = profileLanguage\(profile\.language\);/);
+  // Deepgram Flux n'a pas de voix arabe : l'arabe passe par la voix arabe du navigateur.
+  assert.match(app, /if \(profile\.language !== 'Français'\) return this\.speakWithBrowser\(text, profile\.language, voiceEmotion\);/);
+  assert.match(app, /const arabicVoice = isArabic \? window\.speechSynthesis\.getVoices\(\)\.find\(v => \/\^ar\(\[-_\]\|\$\)\/i\.test\(v\.lang\)/);
+  assert.match(app, /utterance\.lang = isArabic \? 'ar-SA' : 'fr-FR';/);
+  assert.match(app, /if \(arabicVoice\) utterance\.voice = arabicVoice;/);
+  assert.match(app, /Aucune voix arabe installée/);
+});

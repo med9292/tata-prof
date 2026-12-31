@@ -1,7 +1,10 @@
 const json = (res, status, body) => res.status(status).json(body);
 const bearer = req => req.headers.authorization && /^Bearer\s+\S+/i.test(req.headers.authorization) ? req.headers.authorization : '';
 const MAX_TEXT_CHARS = 3000;
-const VOICES = { Français: 'flux-yasmine-fr', English: 'flux-hannah-en' };
+// Deux langues dans le profil : français (par défaut) et arabe.
+// Deepgram Flux n'a pas de voix arabe : seul le français est synthétisé ici ;
+// l'arabe est prononcé côté client par la voix arabe du navigateur.
+const VOICES = { Français: 'flux-yasmine-fr' };
 // Sentiment demandé par le client -> réglages Flux (expressivity -2..2, speed par pas de 0.05).
 // Deepgram n'a pas de paramètre « colère » : on combine registre animé et débit plus rapide/posé
 // pour que la réaction s'entende, sans dépasser les plages sûres (français : speed 0.85..1.15).
