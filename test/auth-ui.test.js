@@ -13,6 +13,12 @@ test('la page démarre sur la connexion, sans exposer l’accueil ni la navigati
   assert.match(html, /<section id="login" class="panel auth-panel">/);
   assert.match(html, /<section id="home" class="view" hidden>/);
   assert.match(html, /<nav id="bottomNav"[^>]*hidden>/);
+  assert.doesNotMatch(html, /Parler à Tata Prof|id="talk"/);
+  const profileStart = html.indexOf('<section id="profile"');
+  const profileEnd = html.indexOf('</section>', profileStart);
+  const profile = html.slice(profileStart, html.indexOf('<section id="quiz"', profileStart));
+  assert.ok(profileEnd > profileStart && profile.includes('id="out"'), 'la déconnexion appartient à la vue Profil');
+  assert.equal((html.match(/id="out"/g) || []).length, 1);
   assert.match(css, /#app\[data-auth-state="signed-out"\] \.ring/);
   assert.match(css, /#app\[data-auth-state="signed-out"\] #cap/);
 });
@@ -29,6 +35,8 @@ test('les textes et réglages de séance restent dans la vue authentifiée', () 
 
 test('profil, cours et progression sont chargés ou écrits avec l’identifiant du compte', () => {
   assert.match(app, /tata-prof-profile:\$\{userId\}/);
+  assert.match(app, /const QUESTION_COUNT = 10/);
+  assert.doesNotMatch(app, /\$\('n'\)/);
   assert.match(app, /from\('study_sessions'\)[\s\S]*?\.eq\('user_id', userId\)/);
   assert.match(app, /from\('results'\)[\s\S]*?\.eq\('user_id', userId\)/);
   assert.match(app, /user_id: userId, title/);

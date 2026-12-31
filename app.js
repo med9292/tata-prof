@@ -1,4 +1,5 @@
 const $ = id => document.getElementById(id);
+const QUESTION_COUNT = 10;
 let files = [], course = '', qs = [], i = 0, tries = 0, points = 0, weak = [], voice = true, level = '', sessionId = null, signedInUser = null, sessionMode = 'topic';
 const PAGE_VIEWS = ['home', 'courses', 'progress', 'profile'];
 const courseCache = new Map();
@@ -85,7 +86,7 @@ function applyProfile(profile = {}) {
   $('profileClass').value = profile.class_name || '';
   $('profileTrack').value = profile.track || '';
   $('level').value = profile.level || 'Lycée';
-  $('welcomeTitle').textContent = profile.display_name ? `Bonjour ${profile.display_name}, prête pour ta séance ?` : 'Prête pour ta séance de révision ?';
+  $('welcomeTitle').textContent = profile.display_name ? `Bonjour ${profile.display_name}, prêt·e pour ta séance ?` : 'Prêt·e pour ta séance de révision ?';
 }
 async function loadProfile(userId) {
   if (!signedInUser || signedInUser.id !== userId) return;
@@ -293,7 +294,7 @@ async function restartCourse(id) {
       await launchPendingStart();
     } else {
       say('Je prépare un nouveau quiz à partir de ton cours.');
-      const questions = storedQuestions.length ? storedQuestions : parse(await ai({ action: 'questions', mode: restoredMode, course: item.course_text, level: restoredLevel, n: item.question_count || $('n').value, profile: restoredProfile }));
+      const questions = storedQuestions.length ? storedQuestions : parse(await ai({ action: 'questions', mode: restoredMode, course: item.course_text, level: restoredLevel, n: QUESTION_COUNT, profile: restoredProfile }));
       if (signedInUser?.id !== userId) return;
       if (!Array.isArray(questions) || !questions.length) throw new Error('empty_questions');
       await prepareAndStartSession({ title: item.title || 'Révision', level: restoredLevel, course: item.course_text, questions, mode: restoredMode, profile: restoredProfile, userId });
@@ -359,7 +360,8 @@ class GeminiVoice {
     this.ready = (async () => {
       setVoiceStatus('Connexion à la voix naturelle…', 'listening');
       const { data } = await db.auth.getSession(); if (!data.session) throw new Error('auth');
-      const response = await fetch('/api/live-token', { method: 'POST', headers: authHeader(data.session) });
+      const profile = currentProfile();
+      const response = await fetch('/api/live-token', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader(data.session) }, body: JSON.stringify({ profile }) });
       const result = await response.json(); if (!response.ok) throw new Error(result.error || 'live_token');
       await new Promise((resolve, reject) => {
         const ws = new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(result.token)}`);
@@ -367,9 +369,9 @@ class GeminiVoice {
         const timer = setTimeout(() => reject(new Error('live_timeout')), 10000);
         ws.onopen = () => ws.send(JSON.stringify({ setup: {
           model: 'models/gemini-live-1',
-          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }, languageCode: 'fr-FR' } },
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }, ...(result.languageCode ? { languageCode: result.languageCode } : {}) } },
           outputAudioTranscription: {}, inputAudioTranscription: {}, realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
-          systemInstruction: { parts: [{ text: 'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel, expressif et encourageant, avec des réponses courtes adaptées à un élève sénégalais.' }] },
+          systemInstruction: { parts: [{ text: result.systemInstruction }] },
           contextWindowCompression: { triggerTokens: '20000', slidingWindow: { targetTokens: '6000' } }
         } }));
         ws.onmessage = event => {
@@ -494,7 +496,7 @@ function clearPersonalUi() {
   for (const page of [...PAGE_VIEWS, 'quiz', 'end']) $(page).hidden = true;
   setNavVisible(false);
   $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('topic').value = '';
-  $('n').value = '10'; $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
+  $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
   $('lessonText').textContent = ''; $('lessonPanel').open = false; $('lessonPanel').hidden = true;
   $('score').textContent = ''; $('bilan').textContent = ''; $('next').hidden = true;
@@ -521,12 +523,13 @@ db.auth.onAuthStateChange((event, session) => {
     return;
   }
   if ($('quiz').hidden && $('end').hidden) showView('home');
-  if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || accountChanged) {
-    setTimeout(() => loadProfile(user.id).then(loadAccountData).catch(error => console.warn('profile_load_failed', String(error?.message || error))), 0);
-  }
-  if (event === 'SIGNED_IN') setTimeout(() => {
-    const name = $('profileName').value.trim();
-    say(name ? `Bonjour ${name} ! Prête pour ta séance de révision ?` : 'Bonjour ! Prête pour ta séance de révision ?');
+  if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || accountChanged) setTimeout(async () => {
+    try { await loadProfile(user.id); await loadAccountData(); }
+    catch (error) { console.warn('profile_load_failed', String(error?.message || error)); }
+    if (event === 'SIGNED_IN' && signedInUser?.id === user.id) {
+      const name = $('profileName').value.trim();
+      say(name ? `Bonjour ${name} ! Prêt·e pour ta séance de révision ?` : 'Bonjour ! Prêt·e pour ta séance de révision ?');
+    }
   }, 0);
 });
 
@@ -546,16 +549,6 @@ $('voice').onclick = () => {
   voice = !voice; $('voice').textContent = voice ? 'Couper la voix' : 'Activer la voix'; $('voice').setAttribute('aria-pressed', String(voice));
   if (voice) voiceAgent.unlockAudio(); else { voiceAgent.stopListening(); voiceAgent.clearAudio(); setVoiceStatus('Voix coupée', 'disconnected'); }
 };
-$('talk').onclick = async () => {
-  try {
-    if (voiceAgent.listening) { voiceAgent.stopListening(); $('talk').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3M9 21h6"/></svg><span>Parler à Tata Prof</span>'; }
-    else { if (!voice) { voice = true; $('voice').textContent = 'Couper la voix'; $('voice').setAttribute('aria-pressed', 'true'); } $('talk').textContent = 'Arrêter l’écoute'; await voiceAgent.startListening(); }
-  } catch (error) {
-    $('talk').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3M9 21h6"/></svg><span>Parler à Tata Prof</span>';
-    setVoiceStatus(error?.name === 'NotAllowedError' ? 'Microphone non autorisé' : 'Connexion vocale nécessaire', 'error');
-  }
-};
-
 async function toJpeg(file) {
   const bitmap = await createImageBitmap(file), scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas'); canvas.width = bitmap.width * scale; canvas.height = bitmap.height * scale;
@@ -615,7 +608,7 @@ $('go').onclick = async () => {
   try {
     if (topicOnly) {
       showView('home'); say(`Je te prépare un mini-cours sur ${topic}.`);
-      const generated = parse(await ai({ action: 'topic', mode: 'topic', topic, level, n: $('n').value, profile: sessionProfileSnapshot }));
+      const generated = parse(await ai({ action: 'topic', mode: 'topic', topic, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
       if (signedInUser?.id !== userId) return;
       if (!generated?.lesson || !Array.isArray(generated.questions) || !generated.questions.length) throw new Error('topic_response');
       course = generated.lesson; qs = generated.questions;
@@ -625,7 +618,7 @@ $('go').onclick = async () => {
       say('Je lis ton cours. Je n’utiliserai que les éléments visibles ou lisibles.');
       course = await readCourse(userId); if (signedInUser?.id !== userId) return;
       if (!course.trim()) throw new Error('empty_course');
-      qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: $('n').value, profile: sessionProfileSnapshot }));
+      qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
       if (signedInUser?.id !== userId) return;
     }
     const title = (topic || files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);

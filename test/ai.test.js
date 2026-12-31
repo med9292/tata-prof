@@ -54,24 +54,27 @@ test('génère un mini-cours avec Groq, JSON structuré et authentification serv
       sentRequest = { url: target, headers: options.headers, body: JSON.parse(options.body) };
       const generated = {
         lesson: 'La photosynthèse transforme la lumière en énergie chimique.',
-        questions: Array.from({ length: 5 }, (_, index) => ({ q: `Question ${index + 1}`, a: 'Réponse attendue', source: '' }))
+        questions: Array.from({ length: 10 }, (_, index) => ({ q: `Question ${index + 1}`, a: 'Réponse attendue', source: '' }))
       };
       return response(200, { choices: [{ message: { content: JSON.stringify(generated) } }] });
     }
     return setupSupabaseFetch(url);
   };
   const res = result();
-  await aiHandler(appRequest({ action: 'topic', topic: 'la photosynthèse', level: 'Lycée', n: '5', profile: { language: 'Français', country: 'Sénégal' } }), res);
+  await aiHandler(appRequest({ action: 'topic', topic: 'la photosynthèse', level: 'Lycée', n: '5', profile: { display_name: 'Abdou', language: 'Français', country: 'Sénégal', class_name: 'Terminale', track: 'Série S' } }), res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(JSON.parse(res.body.text).questions.length, 5);
+  assert.equal(JSON.parse(res.body.text).questions.length, 10);
   assert.equal(sentRequest.url, 'https://api.groq.com/openai/v1/chat/completions');
   assert.equal(sentRequest.body.model, 'openai/gpt-oss-120b');
   assert.equal(sentRequest.body.response_format.type, 'json_schema');
   assert.equal(sentRequest.body.reasoning_effort, 'medium');
   assert.equal(sentRequest.headers.Authorization, 'Bearer groq-test-secret');
   assert.doesNotMatch(sentRequest.body.messages[0].content, /Langue préférée/);
+  assert.match(sentRequest.body.messages[1].content, /Prénom à employer: Abdou/);
   assert.match(sentRequest.body.messages[1].content, /Langue préférée: Français/);
+  assert.match(sentRequest.body.messages[1].content, /Classe: Terminale/);
+  assert.match(sentRequest.body.messages[1].content, /Filière \/ spécialité: Série S/);
 });
 
 test('envoie une image au modèle vision sans exposer la clé dans la réponse', async () => {

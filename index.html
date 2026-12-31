@@ -52,9 +52,6 @@
         <small id="voiceStatus" role="status" aria-live="polite">Voix non connectée</small>
         <button id="voice" type="button" class="voice-toggle" aria-pressed="true">Couper la voix</button>
       </div>
-      <button id="talk" type="button" class="talk-button" aria-describedby="voiceStatus">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3M9 21h6"/></svg><span>Parler à Tata Prof</span>
-      </button>
     </div>
 
     <div class="section-heading">
@@ -94,13 +91,9 @@
     <div id="names" class="file-names" aria-live="polite"></div>
     <div class="session-settings">
       <label for="level">Niveau pour cette séance</label>
-      <select id="level" aria-label="Niveau">
-        <option>Collège</option><option selected>Lycée</option><option>Enseignement supérieur</option>
-      </select>
-      <label for="n">Nombre de questions</label>
-      <select id="n" aria-label="Nombre de questions">
-        <option value="5">5 questions</option><option value="10" selected>10 questions</option><option value="15">15 questions</option>
-      </select>
+      <input id="level" type="text" aria-label="Niveau" value="Lycée" readonly>
+      <label for="questionCount">Nombre de questions</label>
+      <output id="questionCount" aria-label="Nombre de questions">10 questions</output>
       <button id="go" disabled>Commencer la révision</button>
     </div>
   </section>
@@ -146,8 +139,8 @@
       </div>
     </section>
     <form id="profileForm" class="profile-form">
-      <label for="profileName">Nom ou pseudonyme</label>
-      <input id="profileName" type="text" maxlength="80" autocomplete="nickname" placeholder="Comment t’appeler ?">
+      <label for="profileName">Prénom (comment Tata Prof doit t’appeler)</label>
+      <input id="profileName" type="text" maxlength="80" autocomplete="given-name" placeholder="Ex. : Abdou">
       <label for="profileLanguage">Langue des explications</label>
       <select id="profileLanguage"><option value="Français">Français</option><option value="English">English</option><option value="العربية">العربية</option><option value="Wolof">Wolof</option></select>
       <label for="profileCountry">Pays / programme scolaire</label>
@@ -161,6 +154,7 @@
       <button type="submit">Enregistrer mes préférences</button>
       <small id="profileStatus" role="status" aria-live="polite"></small>
     </form>
+    <button id="out" type="button" class="signout sec" hidden>Se déconnecter</button>
   </section>
 
   <section id="quiz" class="view panel" hidden>
@@ -182,7 +176,6 @@
     <button id="again" class="sec">Réviser un autre chapitre</button>
   </section>
 
-  <button id="out" type="button" class="signout sec" hidden>Se déconnecter</button>
 </main>
 
 <nav id="bottomNav" class="bottom-nav" aria-label="Navigation principale" hidden>
