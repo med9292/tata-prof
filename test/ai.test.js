@@ -66,7 +66,7 @@ test('génère un mini-cours avec Groq, JSON structuré et authentification serv
     return setupSupabaseFetch(url);
   };
   const res = result();
-  await aiHandler(appRequest({ action: 'topic', topic: 'la photosynthèse', level: 'Lycée', n: '5', profile: { display_name: 'Abdou', language: 'Français', country: 'Sénégal', class_name: 'Terminale', track: 'Série S' } }), res);
+  await aiHandler(appRequest({ action: 'topic', topic: 'la photosynthèse', level: 'Lycée', n: '5', profile: { display_name: 'Abdou', gender: 'homme', language: 'Français', country: 'Sénégal', class_name: 'Terminale', track: 'Série S' } }), res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(JSON.parse(res.body.text).questions.length, 10);
@@ -81,6 +81,8 @@ test('génère un mini-cours avec Groq, JSON structuré et authentification serv
   assert.equal(sentRequests[1].headers.Authorization, 'Bearer groq-test-secret');
   assert.doesNotMatch(sentRequests[1].body.messages[0].content, /Langue préférée/);
   assert.match(sentRequests[1].body.messages[1].content, /Prénom à employer: Abdou/);
+  assert.match(sentRequests[1].body.messages[1].content, /Genre de l'élève: homme/);
+  assert.match(sentRequests[1].body.messages[0].content, /accorder toutes tes phrases/);
   assert.match(sentRequests[1].body.messages[1].content, /Langue préférée: Français/);
   assert.match(sentRequests[1].body.messages[1].content, /Classe: Terminale/);
   assert.match(sentRequests[1].body.messages[1].content, /Filière \/ spécialité: Série S/);
