@@ -128,6 +128,7 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .course-badge{padding:2px 9px;border-radius:999px;background:#f6ecd7;color:var(--burgundy);font-size:11px;font-weight:700}
 .course-badge.validated{background:#e3f0e8;color:var(--success)}
 .course-badge.improve{background:#f9e8e8;color:var(--danger)}
+.course-badge.audio{background:#f3e5cf;color:var(--burgundy)}
 .course-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .course-card-actions button{flex:1;min-width:130px}
 .course-detail{margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:20px;background:#fffdf9}

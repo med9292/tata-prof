@@ -505,3 +505,53 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.my_course_summary(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.my_course_summary(uuid) TO authenticated;
+
+-- Mes cours : audio stocké pour la réécoute (migration mes_cours_audio_stocke)
+-- Uniquement pour les séances TERMINÉES, dans « Mes cours » : l'explication
+-- (synthèse + explications, même texte que courseListenText) est synthétisée
+-- une fois via Deepgram, stockée dans le bucket PRIVÉ « course-audio » sous
+-- <user_id>/<session_id>.mp3, puis réécoutée sans nouvelle génération.
+-- Sécurité : chaque fichier est sous le dossier de son propriétaire
+-- (auth.uid()), la table course_audio est en RLS par user_id, et la ligne
+-- est supprimée en cascade quand la séance est supprimée. La génération
+-- ne consomme aucun crédit (start_course sert uniquement aux nouveaux quiz).
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('course-audio', 'course-audio', false, 10485760, ARRAY['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/webm', 'audio/ogg'])
+ON CONFLICT (id) DO UPDATE SET public = EXCLUDED.public, file_size_limit = EXCLUDED.file_size_limit, allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+CREATE TABLE IF NOT EXISTS public.course_audio (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id uuid NOT NULL REFERENCES public.study_sessions(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL,
+  storage_path text NOT NULL,
+  emotion text NOT NULL DEFAULT 'encouragement',
+  language text NOT NULL DEFAULT 'Français',
+  char_count integer NOT NULL DEFAULT 0,
+  byte_size integer NOT NULL DEFAULT 0,
+  audio_text text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS course_audio_session_idx ON public.course_audio (session_id);
+CREATE INDEX IF NOT EXISTS course_audio_user_idx ON public.course_audio (user_id, created_at DESC);
+
+ALTER TABLE public.course_audio ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "eleve voit ses audios" ON public.course_audio;
+CREATE POLICY "eleve voit ses audios" ON public.course_audio FOR SELECT TO authenticated USING ((SELECT auth.uid()) = user_id);
+DROP POLICY IF EXISTS "eleve cree ses audios" ON public.course_audio;
+CREATE POLICY "eleve cree ses audios" ON public.course_audio FOR INSERT TO authenticated WITH CHECK ((SELECT auth.uid()) = user_id);
+DROP POLICY IF EXISTS "eleve met a jour ses audios" ON public.course_audio;
+CREATE POLICY "eleve met a jour ses audios" ON public.course_audio FOR UPDATE TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
+DROP POLICY IF EXISTS "eleve supprime ses audios" ON public.course_audio;
+CREATE POLICY "eleve supprime ses audios" ON public.course_audio FOR DELETE TO authenticated USING ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "eleve voit ses fichiers audio" ON storage.objects;
+CREATE POLICY "eleve voit ses fichiers audio" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'course-audio' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);
+DROP POLICY IF EXISTS "eleve depose ses fichiers audio" ON storage.objects;
+CREATE POLICY "eleve depose ses fichiers audio" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'course-audio' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);
+DROP POLICY IF EXISTS "eleve remplace ses fichiers audio" ON storage.objects;
+CREATE POLICY "eleve remplace ses fichiers audio" ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = 'course-audio' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text) WITH CHECK (bucket_id = 'course-audio' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);
+DROP POLICY IF EXISTS "eleve supprime ses fichiers audio" ON storage.objects;
+CREATE POLICY "eleve supprime ses fichiers audio" ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'course-audio' AND (storage.foldername(name))[1] = (SELECT auth.uid())::text);

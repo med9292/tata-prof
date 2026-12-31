@@ -7,6 +7,7 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const sql = fs.readFileSync(path.join(root, 'supabase.sql'), 'utf8');
 
 test('la page démarre sur la connexion, sans exposer l’accueil ni la navigation', () => {
   assert.match(html, /<main id="app" data-auth-state="signed-out">/);
@@ -147,6 +148,32 @@ test('Mes cours professionnel : recherche, filtres, détail, PDF, suppression et
   assert.match(app, /final_score = qs\.length/);
   assert.match(app, /payload\.summary = courseSummaryText\(\)/);
   assert.match(app, /Hors ligne : affichage de ta bibliothèque/);
-  assert.match(app, /La réécoute vocale nécessite une connexion/);
+  assert.match(app, /La réécoute vocale nécessite une connexion \(fichier audio dans Supabase\)/);
   assert.doesNotMatch(app, /start_course[\s\S]{0,120}openCourse|openCourse[\s\S]{0,120}start_course/);
+});
+
+test('réécoute Mes cours : audio stocké dans Supabase, uniquement pour les cours terminés', () => {
+  assert.match(sql, /INSERT INTO storage\.buckets \(id, name, public, file_size_limit, allowed_mime_types\)[\s\S]*'course-audio', 'course-audio', false/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.course_audio/);
+  assert.match(sql, /session_id uuid NOT NULL REFERENCES public\.study_sessions\(id\) ON DELETE CASCADE/);
+  assert.match(sql, /CREATE UNIQUE INDEX IF NOT EXISTS course_audio_session_idx/);
+  assert.match(sql, /eleve voit ses audios[\s\S]*\(SELECT auth\.uid\(\)\) = user_id/);
+  assert.match(sql, /eleve voit ses fichiers audio[\s\S]*bucket_id = 'course-audio' AND \(storage\.foldername\(name\)\)\[1\] = \(SELECT auth\.uid\(\)\)::text/);
+  assert.match(sql, /eleve depose ses fichiers audio/);
+  assert.match(sql, /eleve supprime ses fichiers audio/);
+  assert.match(app, /COURSE_AUDIO_BUCKET = 'course-audio'/);
+  assert.match(app, /courseAudioPath\(userId, sessionId\)/);
+  assert.ok(app.includes('${userId}/${sessionId}.mp3'), 'chemin audio par compte');
+  assert.match(app, /async function ensureCourseAudio\(item, userId = signedInUser\?\.id\)/);
+  assert.match(app, /fetchSpeechBuffer\(text, profile\.language, 'encouragement'\)/);
+  assert.match(app, /storage\.from\(COURSE_AUDIO_BUCKET\)\.upload\(path, blob, \{ contentType: 'audio\/mpeg', upsert: true/);
+  assert.match(app, /\.upsert\(row, \{ onConflict: 'session_id' \}\)/);
+  assert.match(app, /createSignedUrl\(info\.storage_path, 3600\)/);
+  assert.match(app, /playAudioBlob\(blob\)/);
+  assert.match(app, /async function generateFinishedCourseAudio\(item, userId = signedInUser\?\.id\)/);
+  assert.match(app, /generateFinishedCourseAudio\(finishedItem, userId\)/);
+  assert.match(app, /item\.session_status !== 'completed'/);
+  assert.match(app, /Audio enregistré/);
+  assert.match(app, /storage\.from\(COURSE_AUDIO_BUCKET\)\.remove\(\[audioPath\]\)/);
+  assert.doesNotMatch(app, /courseListen[\s\S]{0,200}id="courseListen"[^>]*onclick[^>]*speak\(courseListenText/);
 });
