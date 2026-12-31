@@ -89,11 +89,7 @@
     </div>
 
     <div id="names" class="file-names" aria-live="polite"></div>
-    <div class="session-settings">
-      <label for="level">Niveau pour cette séance</label>
-      <input id="level" type="text" aria-label="Niveau" value="Lycée" readonly>
-      <label for="questionCount">Nombre de questions</label>
-      <output id="questionCount" aria-label="Nombre de questions">10 questions</output>
+    <div class="session-actions">
       <button id="go" disabled>Commencer la révision</button>
     </div>
   </section>
@@ -140,17 +136,17 @@
     </section>
     <form id="profileForm" class="profile-form">
       <label for="profileName">Prénom (comment Tata Prof doit t’appeler)</label>
-      <input id="profileName" type="text" maxlength="80" autocomplete="given-name" placeholder="Ex. : Abdou">
+      <input id="profileName" type="text" maxlength="80" autocomplete="given-name" placeholder="Ex. : Abdou" required>
       <label for="profileLanguage">Langue des explications</label>
       <select id="profileLanguage"><option value="Français">Français</option><option value="English">English</option><option value="العربية">العربية</option><option value="Wolof">Wolof</option></select>
       <label for="profileCountry">Pays / programme scolaire</label>
       <input id="profileCountry" type="text" maxlength="80" value="Sénégal" placeholder="Ex. : Sénégal">
       <label for="profileLevel">Niveau scolaire</label>
-      <select id="profileLevel"><option>Collège</option><option>Lycée</option><option>Enseignement supérieur</option></select>
+      <select id="profileLevel" required><option>Collège</option><option>Lycée</option><option>Enseignement supérieur</option></select>
       <label for="profileClass">Classe, année ou cycle</label>
-      <input id="profileClass" type="text" maxlength="80" placeholder="Ex. : Seconde, L2">
+      <input id="profileClass" type="text" maxlength="80" placeholder="Ex. : Seconde, Licence 2, Master 1" required>
       <label for="profileTrack">Filière ou spécialité</label>
-      <input id="profileTrack" type="text" maxlength="80" placeholder="Ex. : Série S, économie">
+      <input id="profileTrack" type="text" maxlength="80" placeholder="Ex. : Série S, littérature, droit, informatique" required>
       <button type="submit">Enregistrer mes préférences</button>
       <small id="profileStatus" role="status" aria-live="polite"></small>
     </form>

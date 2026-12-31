@@ -50,6 +50,36 @@ function currentProfile() {
     track: $('profileTrack').value.trim()
   };
 }
+async function saveRequiredProfile(userId) {
+  const profile = currentProfile();
+  const missing = [
+    ['display_name', 'prénom'], ['level', 'niveau'],
+    ['class_name', 'classe ou année'], ['track', 'filière ou spécialité']
+  ].filter(([key]) => !profile[key]);
+  if (missing.length) {
+    $('profileStatus').textContent = `Complète ton profil (${missing.map(([, label]) => label).join(', ')}) avant de commencer.`;
+    showView('profile');
+    return null;
+  }
+  $('profileStatus').textContent = 'Vérification et enregistrement du profil…';
+  try {
+    const { error } = await db.from('profiles').upsert({ user_id: userId, ...profile, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+    if (error) throw error;
+    if (signedInUser?.id !== userId) return null;
+    try { localStorage.setItem(profileStorageKey(userId), JSON.stringify(profile)); }
+    catch (storageError) { console.warn('profile_cache_unavailable', String(storageError?.message || storageError)); }
+    applyProfile(profile);
+    $('profileStatus').textContent = 'Profil synchronisé avec ton compte.';
+    return profile;
+  } catch (error) {
+    if (signedInUser?.id === userId) {
+      $('profileStatus').textContent = 'Impossible d’enregistrer le profil. Réessaie avant de commencer ta révision.';
+      showView('profile');
+    }
+    console.error('profile_sync_failed', String(error?.message || error));
+    return null;
+  }
+}
 async function ai(body) {
   const { data } = await db.auth.getSession();
   const profile = body.profile || currentProfile();
@@ -85,7 +115,6 @@ function applyProfile(profile = {}) {
   $('profileLevel').value = profile.level || 'Lycée';
   $('profileClass').value = profile.class_name || '';
   $('profileTrack').value = profile.track || '';
-  $('level').value = profile.level || 'Lycée';
   $('welcomeTitle').textContent = profile.display_name ? `Bonjour ${profile.display_name}, prêt·e pour ta séance ?` : 'Prêt·e pour ta séance de révision ?';
 }
 async function loadProfile(userId) {
@@ -231,7 +260,6 @@ $('profileForm').addEventListener('submit', async event => {
     console.error('profile_sync_failed', String(error?.message || error));
   } finally { button.disabled = false; }
 });
-$('profileLevel').addEventListener('change', () => { $('level').value = $('profileLevel').value; });
 $('courseQuantity').addEventListener('input', () => { pendingOrderKey = null; updateOrderTotal(); });
 $('prepareOrder').addEventListener('click', prepareCourseOrder);
 updateOrderTotal();
@@ -592,6 +620,8 @@ async function readCourse(userId = signedInUser?.id) {
 $('go').onclick = async () => {
   const userId = signedInUser?.id;
   if (!userId) return;
+  const savedProfile = await saveRequiredProfile(userId);
+  if (!savedProfile || signedInUser?.id !== userId) return;
   if (voice) voiceAgent.unlockAudio();
   if (pendingStart) {
     $('go').disabled = true;
@@ -602,9 +632,9 @@ $('go').onclick = async () => {
   const topic = $('topic').value.trim(), topicOnly = !files.length;
   if (topicOnly && !topic) return;
   if (accountWallet && accountWallet.free_experience_used && Number(accountWallet.credits_balance) <= 0) return showInsufficientCredits();
-  $('go').disabled = true; level = $('level').value;
+  $('go').disabled = true; level = savedProfile.level;
   sessionMode = topicOnly ? 'topic' : files.some(file => file.type.startsWith('image/')) && !files.some(file => file.type === 'application/pdf') ? 'photo' : 'document';
-  sessionProfileSnapshot = { ...currentProfile(), level };
+  sessionProfileSnapshot = { ...savedProfile, level };
   try {
     if (topicOnly) {
       showView('home'); say(`Je te prépare un mini-cours sur ${topic}.`);

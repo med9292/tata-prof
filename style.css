@@ -81,11 +81,8 @@ button.sec:hover:not(:disabled){background:#f7edda}
 .card-action:hover:not(:disabled){background:none;box-shadow:none;text-decoration:underline}
 .topic-card textarea{min-height:62px;margin:9px 0 0;padding:9px 10px;border-radius:11px;font-size:13px}
 .file-names{min-height:18px;margin:10px 2px;color:var(--muted);font-size:12px;overflow-wrap:anywhere;text-align:left}
-.session-settings{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;align-items:center;margin:12px 0 26px;padding:15px;background:#fffdf9;border:1px solid var(--line);border-radius:18px}
-.session-settings label{color:var(--muted);font-size:12px;font-weight:600}
-.session-settings select{margin:0}
-.session-settings input[readonly],.session-settings output{display:block;width:100%;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:#f8f4ed;color:var(--burgundy);font:inherit;font-size:13px}
-.session-settings button{grid-column:1/-1;margin:8px 0 0}
+.session-actions{margin:12px 0 26px;text-align:center}
+.session-actions button{width:min(100%,430px)}
 .data-list{display:grid;gap:10px;margin-top:18px}
 .data-card{padding:15px;border:1px solid var(--line);border-radius:16px;background:#fffdf9;text-align:left}
 .data-card h3{margin:0 0 3px;color:var(--burgundy);font-size:15px}
@@ -138,12 +135,10 @@ button.sec:hover:not(:disabled){background:#f7edda}
   .topic-card{grid-template-rows:auto auto auto auto}
   .topic-card .mode-icon{grid-row:1/4}
   .topic-card textarea{grid-column:2;grid-row:3;margin:7px 0 0}
-  .session-settings{margin-bottom:15px}
+  .session-actions{margin-bottom:15px}
   .panel{padding:18px}
 }
 @media(max-width:370px){
-  .session-settings{grid-template-columns:1fr}
-  .session-settings button{grid-column:1}
   .nav-item small{font-size:9px}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

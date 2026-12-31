@@ -23,14 +23,27 @@ test('la page démarre sur la connexion, sans exposer l’accueil ni la navigati
   assert.match(css, /#app\[data-auth-state="signed-out"\] #cap/);
 });
 
-test('les textes et réglages de séance restent dans la vue authentifiée', () => {
+test('l’accueil conserve ses choix de révision et seulement le bouton de lancement', () => {
   const start = html.indexOf('<section id="home"');
   const end = html.indexOf('</section>', start);
   assert.ok(start >= 0 && end > start, 'la section d’accueil existe');
   const home = html.slice(start, end);
-  for (const text of ['Bienvenue dans ton espace', 'Prête pour ta séance de révision', 'Comment veux-tu réviser ?', 'Niveau pour cette séance', 'Nombre de questions']) {
+  for (const text of ['Bienvenue dans ton espace', 'Comment veux-tu réviser ?', 'Importer un cours PDF', 'Photographier un cours', 'Réviser un thème']) {
     assert.ok(home.includes(text), `le texte « ${text} » appartient à l’accueil authentifié`);
   }
+  assert.match(home, /<button id="go" disabled>Commencer la révision<\/button>/);
+  assert.doesNotMatch(home, /Niveau pour cette séance|Nombre de questions|id="level"|id="n"/);
+});
+
+test('le démarrage requiert prénom, niveau, classe et filière enregistrés dans Supabase', () => {
+  for (const id of ['profileName', 'profileLevel', 'profileClass', 'profileTrack']) {
+    assert.match(html, new RegExp(`<(?:input|select) id="${id}"[^>]*required`));
+  }
+  assert.match(app, /async function saveRequiredProfile\(userId\)/);
+  assert.match(app, /from\('profiles'\)\.upsert\(\{ user_id: userId, \.\.\.profile/);
+  assert.match(app, /const savedProfile = await saveRequiredProfile\(userId\);\s*if \(!savedProfile \|\| signedInUser\?\.id !== userId\) return;/);
+  assert.match(app, /level = savedProfile\.level/);
+  assert.doesNotMatch(app, /\$\('level'\)/);
 });
 
 test('profil, cours et progression sont chargés ou écrits avec l’identifiant du compte', () => {
