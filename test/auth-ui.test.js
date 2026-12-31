@@ -236,3 +236,15 @@ test('voix posée : repli navigateur découpé en phrases avec pauses, débit ra
   assert.match(app, /neutre: \{ pitch: 1, rate: 0\.9 \}/);
   assert.match(app, /encouragement: \{ pitch: 1\.1, rate: 0\.92 \}/);
 });
+
+test('réponse orale garantie : la réponse directe est toujours prononcée, même si Deepgram échoue', () => {
+  // Le contexte audio est attendu en état « running » (sinon, sur mobile, le son est muet).
+  assert.match(app, /async ensureAudioRunning\(\)/);
+  assert.match(app, /if \(this\.audio\.state !== 'running'\) await this\.audio\.resume\(\);/);
+  // Si le contexte reste muet, le même audio est lu via un élément média.
+  assert.match(app, /await this\.playAudioBlob\(new Blob\(\[buffer\], \{ type: 'audio\/mpeg' \}\)\);/);
+  // Si Deepgram échoue, la voix du navigateur prend le relais au lieu du silence.
+  assert.match(app, /deepgram_tts_failed[\s\S]{0,300}this\.speakWithBrowser\(text, profile\.language, voiceEmotion\);/);
+  // La question directe prononce bien sa réponse avec l'émotion renvoyée par l'IA.
+  assert.match(app, /say\(result\.answer, VOICE_EMOTIONS\.includes\(result\.emotion\) \? result\.emotion : 'encouragement'\);/);
+});

@@ -720,6 +720,16 @@ class DeepgramVoice {
       if (this.audio.state === 'suspended') this.audio.resume().catch(() => {});
     } catch (error) { console.warn('audio_context_unavailable', String(error?.message || error)); }
   }
+  // Attend que le contexte audio soit réellement en marche. Sur mobile, un
+  // contexte suspendu joue le son... en silence : c'est ce qui rendait les
+  // réponses directes muettes alors que le texte s'affichait bien.
+  async ensureAudioRunning() {
+    try {
+      if (!this.audio) this.audio = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.audio.state !== 'running') await this.audio.resume();
+      return this.audio.state === 'running';
+    } catch (error) { console.warn('audio_context_unavailable', String(error?.message || error)); return false; }
+  }
   stopPlayback() {
     if (this.source) { try { this.source.stop(); } catch {} this.source = null; }
     $('app').classList.remove('talk');
@@ -759,17 +769,27 @@ class DeepgramVoice {
       const buffer = await this.fetchSpeechBuffer(text, profile.language, voiceEmotion);
       if (!buffer) return this.speakWithBrowser(text, profile.language, voiceEmotion);
       if (requestId !== this.requestId || !voice) return;
-      this.unlockAudio(); if (!this.audio) throw new Error('audio_context_unavailable');
-      const decoded = await this.audio.decodeAudioData(buffer);
+      // La réponse DOIT être prononcée : on attend que le contexte audio soit
+      // en marche, puis on lit le buffer. Si le contexte reste muet, on lit le
+      // même audio via un élément média (toujours audible sur mobile).
+      const running = await this.ensureAudioRunning();
       if (requestId !== this.requestId || !voice) return;
-      const source = this.audio.createBufferSource(); source.buffer = decoded; source.connect(this.audio.destination);
-      source.onended = () => { if (this.source === source) this.stopPlayback(); };
-      this.source = source; source.start(); $('app').classList.add('talk');
+      if (running) {
+        const decoded = await this.audio.decodeAudioData(buffer.slice(0));
+        if (requestId !== this.requestId || !voice) return;
+        const source = this.audio.createBufferSource(); source.buffer = decoded; source.connect(this.audio.destination);
+        source.onended = () => { if (this.source === source) this.stopPlayback(); };
+        this.source = source; source.start(); $('app').classList.add('talk');
+      } else {
+        await this.playAudioBlob(new Blob([buffer], { type: 'audio/mpeg' }));
+        if (requestId !== this.requestId || !voice) { this.clearAudio(); return; }
+      }
       setVoiceStatus(`Voix Deepgram ${profile.language === 'Français' ? 'Flux · Yasmine' : 'Flux · Hannah'} active`, 'connected');
     } catch (error) {
       if (requestId === this.requestId) {
         console.error('deepgram_tts_failed', String(error?.message || error));
-        setVoiceStatus('Voix Deepgram indisponible; le texte reste affiché.', 'error');
+        // Dernier recours : la voix du navigateur, pour ne jamais rester muet.
+        this.speakWithBrowser(text, profile.language, voiceEmotion);
       }
     }
   }
@@ -787,7 +807,7 @@ class DeepgramVoice {
       utterance.lang = ({ العربية: 'ar', Wolof: 'wo-SN' })[language] || language;
       utterance.pitch = delivery.pitch; utterance.rate = delivery.rate;
       if (index === 0) utterance.onstart = () => setVoiceStatus('Voix du navigateur · Deepgram ne prend pas encore en charge cette langue.', 'connected');
-      utterance.onerror = () => setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error');
+      utterance.onerror = event => { if (event?.error !== 'interrupted' && event?.error !== 'canceled') setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error'); };
       window.speechSynthesis.speak(utterance);
     });
   }
