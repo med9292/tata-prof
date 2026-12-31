@@ -6,6 +6,7 @@ const ALL_PAGES = [...PAGE_VIEWS, 'quiz', 'end', 'direct'];
 const courseCache = new Map();
 let accountWallet = null, pendingStart = null, pendingOrderKey = null, sessionProfileSnapshot = {};
 let directTurns = [], directRemaining = null;
+let welcomedUserId = null;
 
 function mood(value) { $('app').className = value; }
 const VOICE_EMOTIONS = ['neutre', 'encouragement', 'fierte', 'surprise', 'colere'];
@@ -31,11 +32,14 @@ function say(text, expression = '') {
   }
   const emotion = expressionToEmotion(expression);
   mood(emotionMood(emotion) || expression);
+  const inQuiz = !$('quiz').hidden || !$('end').hidden;
   $('cap').textContent = '';
-  String(text).split(' ').forEach((word, index) => {
-    const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
-    element.textContent = `${word} `; $('cap').append(element);
-  });
+  if (inQuiz) {
+    String(text).split(' ').forEach((word, index) => {
+      const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
+      element.textContent = `${word} `; $('cap').append(element);
+    });
+  }
   if (voice) voiceAgent.speak(text, emotion).catch(error => {
     console.error('voice_speech_failed', String(error?.message || error));
     setVoiceStatus('Connexion vocale nécessaire', 'error');
@@ -773,13 +777,19 @@ class DeepgramVoice {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       setVoiceStatus('La voix Deepgram ne prend pas en charge cette langue.', 'error'); return;
     }
-    const utterance = new SpeechSynthesisUtterance(String(text).slice(0, 3000));
-    utterance.lang = ({ العربية: 'ar', Wolof: 'wo-SN' })[language] || language;
-    const delivery = { neutre: { pitch: 1, rate: 1 }, encouragement: { pitch: 1.08, rate: 1.02 }, fierte: { pitch: 1.18, rate: 1.05 }, surprise: { pitch: 1.32, rate: 1.1 }, colere: { pitch: 0.88, rate: 1.14 } }[validEmotion(emotion)];
-    utterance.pitch = delivery.pitch; utterance.rate = delivery.rate;
-    utterance.onstart = () => setVoiceStatus('Voix du navigateur · Deepgram ne prend pas encore en charge cette langue.', 'connected');
-    utterance.onerror = () => setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error');
-    window.speechSynthesis.cancel(); window.speechSynthesis.speak(utterance);
+    // Repli navigateur : débit POSÉ et découpage en phrases, pour que chaque
+    // phrase soit prononcée avec sa pause naturelle au lieu d'un débit continu.
+    const delivery = { neutre: { pitch: 1, rate: 0.9 }, encouragement: { pitch: 1.1, rate: 0.92 }, fierte: { pitch: 1.2, rate: 0.95 }, surprise: { pitch: 1.35, rate: 0.95 }, colere: { pitch: 0.85, rate: 1.0 } }[validEmotion(emotion)];
+    const sentences = String(text).replace(/\s+/g, ' ').trim().split(/(?<=[.!?…])\s+/).map(part => part.trim()).filter(Boolean).slice(0, 24);
+    window.speechSynthesis.cancel();
+    sentences.forEach((sentence, index) => {
+      const utterance = new SpeechSynthesisUtterance(sentence.slice(0, 500));
+      utterance.lang = ({ العربية: 'ar', Wolof: 'wo-SN' })[language] || language;
+      utterance.pitch = delivery.pitch; utterance.rate = delivery.rate;
+      if (index === 0) utterance.onstart = () => setVoiceStatus('Voix du navigateur · Deepgram ne prend pas encore en charge cette langue.', 'connected');
+      utterance.onerror = () => setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error');
+      window.speechSynthesis.speak(utterance);
+    });
   }
   async startListening(target = { buttonId: 'answerVoice', labelId: 'answerVoiceLabel', fieldId: 'ans', idleLabel: 'Parler à Tata Prof', doneMessage: 'Relis-la puis appuie sur « Répondre ».' }) {
     if (this.recorder?.state === 'recording') { this.recorder.stop(); return; }
@@ -866,7 +876,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 function clearPersonalUi() {
   files = []; course = ''; qs = []; i = 0; tries = 0; points = 0; weak = []; level = '';
   sessionId = null; sessionMode = 'topic'; sessionProfileSnapshot = {}; pendingStart = null; pendingOrderKey = null; accountWallet = null;
-  courseCache.clear(); myCourses = []; myCoursesSource = 'none'; openCourseId = null;
+  courseCache.clear(); myCourses = []; myCoursesSource = 'none'; openCourseId = null; welcomedUserId = null;
   try { if (previousUserId) localStorage.removeItem(coursesStorageKey(previousUserId)); } catch (e) { console.warn('courses_cache_clear_failed', String(e?.message || e)); }
   applyProfile({});
   for (const page of ALL_PAGES) $(page).hidden = true;
@@ -901,7 +911,16 @@ db.auth.onAuthStateChange((event, session) => {
   }
   if ($('quiz').hidden && $('end').hidden) showView('home');
   if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || accountChanged) setTimeout(async () => {
-    try { await loadProfile(user.id); await loadAccountData(); }
+    try {
+      await loadProfile(user.id); await loadAccountData();
+      // Salutation vocale d'accueil : prononcée une seule fois par connexion,
+      // après chargement du profil (prénom + genre), jamais à la reprise d'une séance.
+      if (signedInUser?.id === user.id && voice && !$('home').hidden && welcomedUserId !== user.id) {
+        welcomedUserId = user.id;
+        voiceAgent.unlockAudio();
+        say(agreedWelcome(currentProfile()), 'encouragement');
+      }
+    }
     catch (error) { console.warn('profile_load_failed', String(error?.message || error)); }
   }, 0);
 });

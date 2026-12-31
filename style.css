@@ -95,8 +95,8 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .mode-card:hover .mode-action,.mode-card:hover .card-action{color:var(--burgundy)}
 .card-action:hover:not(:disabled){background:none;box-shadow:none;text-decoration:underline}
 .topic-card textarea{min-height:62px;margin:9px 0 0;padding:9px 10px;border-radius:11px;font-size:13px}
-.question-input-row{display:flex;gap:8px;align-items:stretch;margin-top:9px}
-.question-input-row textarea{flex:1;margin-top:0}
+.question-input-row{position:relative;margin-top:9px}
+.question-input-row textarea{width:100%;min-height:104px;box-sizing:border-box;padding:12px 12px 52px;margin-top:0;font-size:15px;line-height:1.5}
 .mic-compact{min-height:44px;padding:9px 13px;flex:none}
 .direct-quota{display:block;min-height:18px;margin-top:6px;color:var(--muted);font-size:11px}
 .direct-thread{display:grid;gap:12px;margin:16px 0}
@@ -104,8 +104,10 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .direct-turn .direct-q{margin:0 0 8px;color:var(--burgundy);font-weight:700;line-height:1.4}
 .direct-turn .direct-a{white-space:pre-line;margin:0;color:var(--ink);line-height:1.6}
 .direct-turn .direct-kind{display:inline-block;margin-bottom:8px;padding:2px 9px;border-radius:999px;background:#f6ecd7;color:var(--burgundy);font-size:11px;font-weight:700}
-.direct-compose{display:flex;gap:8px;align-items:stretch}
-.direct-compose textarea{flex:1}
+.direct-compose{display:grid;gap:8px}
+.direct-compose-row{position:relative}
+.direct-compose-row textarea{width:100%;min-height:104px;box-sizing:border-box;padding:12px 12px 52px;font-size:15px;line-height:1.5}
+.question-mic{position:absolute;right:8px;bottom:8px;z-index:2}
 .file-names{min-height:18px;margin:10px 2px;color:var(--muted);font-size:12px;overflow-wrap:anywhere;text-align:left}
 .session-actions{margin:12px 0 26px;text-align:center}
 .session-actions button{width:min(100%,430px)}

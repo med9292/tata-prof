@@ -87,7 +87,9 @@ test('accueil : une seule salutation, accordée selon le genre du profil', () =>
 test('reprise de séance : aucune salutation d\'accueil, on repart sur la question en cours', () => {
   assert.match(app, /salutation d'accueil/);
   assert.match(app, /async function restartCourse\(id\) \{[\s\S]*?voiceAgent\.clearAudio\(\)/);
-  assert.doesNotMatch(app, /event === 'SIGNED_IN' && signedInUser\?\.id === user\.id\) \{[\s\S]{0,200}Bonjour/);
+  const restartStart = app.indexOf('async function restartCourse(id)');
+  const restartBlock = app.slice(restartStart, restartStart + 4000);
+  assert.doesNotMatch(restartBlock, /agreedWelcome|Bonjour/);
 });
 
 test('navigation : de vraies icônes SVG thématiques pour les 4 onglets', () => {
@@ -108,12 +110,12 @@ test('survol et lueur sur les boutons et les champs de saisie', () => {
 
 test('questions directes : carte avec micro, fil de réponse et suivi dans la même vue', () => {
   assert.match(html, /<textarea id="directQuestion"/);
-  assert.match(html, /<button id="directQuestionVoice"[^>]*class="mic-button mic-compact"/);
+  assert.match(html, /<button id="directQuestionVoice"[^>]*class="mic-button mic-compact question-mic"/);
   assert.match(html, /<button id="askDirect"[^>]*disabled>Obtenir ma réponse/);
   assert.match(html, /<section id="direct" class="view panel" hidden>/);
   assert.match(html, /<div id="directThread"/);
   assert.match(html, /<textarea id="directFollowup"/);
-  assert.match(html, /<button id="directFollowupVoice"[^>]*class="mic-button mic-compact"/);
+  assert.match(html, /<button id="directFollowupVoice"[^>]*class="mic-button mic-compact question-mic"/);
   assert.doesNotMatch(html, /id="topic"/);
   assert.match(app, /startListening\(target = \{ buttonId: 'answerVoice'/);
   assert.match(app, /field\.dispatchEvent\(new Event\('input'/);
@@ -122,7 +124,7 @@ test('questions directes : carte avec micro, fil de réponse et suivi dans la m�
   assert.match(app, /directQuestions|3 questions|questions libres/);
   assert.match(app, /showView\('direct'\)/);
   assert.doesNotMatch(app, /action: 'topic'/);
-  assert.match(css, /\.question-input-row\{display:flex/);
+  assert.match(css, /\.question-input-row\{position:relative/);
   assert.match(css, /\.direct-thread\{display:grid/);
 });
 
@@ -204,4 +206,33 @@ test('règle crédit : 1 crédit = 1 cours complet PDF/photo + 3 questions offer
   assert.match(app, /function isStoredCourse\(item\)/);
   assert.match(app, /myCourses\.filter\(item => isStoredCourse\(item\)/);
   assert.doesNotMatch(app, /Un crédit = 1 cours complet ou 5 questions/);
+});
+
+test('accueil vocal : la salutation est prononcée après la connexion, une seule fois par compte', () => {
+  assert.match(app, /let welcomedUserId = null;/);
+  assert.match(app, /welcomedUserId !== user\.id/);
+  assert.match(app, /welcomedUserId = user\.id;/);
+  assert.match(app, /voiceAgent\.unlockAudio\(\);\s*say\(agreedWelcome\(currentProfile\(\)\), 'encouragement'\);/);
+  assert.match(app, /openCourseId = null; welcomedUserId = null;/);
+});
+
+test('questions directes : réponse confinée à sa vue, champ large et micro en bas à droite', () => {
+  assert.match(html, /<textarea id="directQuestion" rows="4"/);
+  assert.match(html, /<textarea id="directFollowup" rows="4"/);
+  assert.match(html, /id="directQuestionVoice"[^>]*question-mic/);
+  assert.match(html, /id="directFollowupVoice"[^>]*question-mic/);
+  assert.match(css, /\.question-mic\{position:absolute;right:8px;bottom:8px/);
+  assert.match(css, /\.question-input-row textarea\{width:100%;min-height:104px/);
+  assert.match(css, /\.direct-compose-row textarea\{width:100%;min-height:104px/);
+  // Le sous-titre global (#cap) ne reçoit du texte qu'en séance/quiz :
+  // la réponse d'une question directe ne peut plus rester affichée sur les autres écrans.
+  assert.match(app, /const inQuiz = !\$\('quiz'\)\.hidden \|\| !\$\('end'\)\.hidden;/);
+  assert.match(app, /if \(inQuiz\) \{\s*String\(text\)\.split\(' '\)/);
+});
+
+test('voix posée : repli navigateur découpé en phrases avec pauses, débit ralenti', () => {
+  assert.ok(app.includes('split(/(?<=[.!?…])'), 'découpage du texte en phrases dans speakWithBrowser');
+  assert.ok(app.includes('.filter(Boolean).slice(0, 24)'), 'phrases prononcées une par une avec des pauses');
+  assert.match(app, /neutre: \{ pitch: 1, rate: 0\.9 \}/);
+  assert.match(app, /encouragement: \{ pitch: 1\.1, rate: 0\.92 \}/);
 });

@@ -5,14 +5,50 @@ const VOICES = { Français: 'flux-yasmine-fr', English: 'flux-hannah-en' };
 // Sentiment demandé par le client -> réglages Flux (expressivity -2..2, speed par pas de 0.05).
 // Deepgram n'a pas de paramètre « colère » : on combine registre animé et débit plus rapide/posé
 // pour que la réaction s'entende, sans dépasser les plages sûres (français : speed 0.85..1.15).
+// Débit volontairement POSÉ (0.85..0.95) : explication claire, sans précipitation,
+// avec des pauses naturelles portées par la ponctuation (voir prepareSpeechText).
 const EMOTIONS = {
-  neutre: { expressivity: 0, speed: 0.95 },
-  encouragement: { expressivity: 1, speed: 0.95 },
-  fierte: { expressivity: 2, speed: 1.0 },
-  surprise: { expressivity: 2, speed: 1.05 },
-  colere: { expressivity: 2, speed: 1.1 }
+  neutre: { expressivity: 1, speed: 0.9 },
+  encouragement: { expressivity: 2, speed: 0.9 },
+  fierte: { expressivity: 2, speed: 0.95 },
+  surprise: { expressivity: 2, speed: 0.95 },
+  colere: { expressivity: 2, speed: 1.0 }
 };
 const voiceSettings = emotion => EMOTIONS[String(emotion || '').trim().toLowerCase()] || EMOTIONS.neutre;
+
+// Prépare le texte pour une parole humaine : la voix ne doit jamais « lire »
+// une liste ou un bloc sans respiration. On retire les artefacts de mise en
+// page (markdown, listes, tirets de dialogue), on uniformise les fins de
+// phrase pour garantir une pause nette, et on marque les virgules et les
+// deux-points par une vraie ponctuation prononçable.
+function prepareSpeechText(raw) {
+  let text = String(raw || '')
+    .replace(/[*_`#>|]+/g, ' ')
+    .replace(/\u2022/g, ' ')
+    .replace(/\r\n?/g, '\n');
+  text = text.split('\n').map(line => {
+    let l = line.trim()
+      .replace(/^[-–—*•]+\s*/, '')
+      .replace(/^(?:\d+\s*[.)])\s*/, '')
+      .replace(/^[-–—]\s+/, '');
+    return l;
+  }).filter(Boolean).join('. ');
+  text = text
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.!?;:…])/g, '$1')
+    .replace(/([,.!?;:])(?=\S)/g, '$1 ')
+    .replace(/:\s+(?=[a-zàâäéèêëîïôöùûüç])/g, '. ')
+    .replace(/…+/g, '...')
+    .replace(/\.{3,}/g, '...')
+    .replace(/\.{2}(?!\.)/g, '.')
+    .replace(/([!?])\1+/g, '$1')
+    .replace(/\s*\.\s*\./g, '. ')
+    .replace(/([a-zàâäéèêëîïôöùûüç0-9])\s*([.!?])(?=[A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇ])/g, '$1$2 ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text && !/[.!?…]$/.test(text)) text += '.';
+  return text;
+}
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'method' });
@@ -28,7 +64,7 @@ module.exports = async function handler(req, res) {
   } catch { return json(res, 401, { error: 'auth' }); }
   if (!user.ok) return json(res, 401, { error: 'auth' });
 
-  const text = String(req.body?.text || '').trim();
+  const text = prepareSpeechText(req.body?.text);
   if (!text) return json(res, 400, { error: 'text' });
   if (text.length > MAX_TEXT_CHARS) return json(res, 413, { error: 'text_too_long' });
   const language = String(req.body?.language || 'Français').slice(0, 40);

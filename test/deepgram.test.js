@@ -68,8 +68,8 @@ test('synthétise en français avec la voix Deepgram Flux Yasmine', async () => 
   assert.equal(res.headers['Content-Type'], 'audio/mpeg');
   assert.match(upstreamUrl, /\/v2\/speak\?/);
   assert.match(upstreamUrl, /model=flux-yasmine-fr/);
-  assert.match(upstreamUrl, /expressivity=0/);
-  assert.match(upstreamUrl, /speed=0\.95/);
+  assert.match(upstreamUrl, /expressivity=1/);
+  assert.match(upstreamUrl, /speed=0\.9/);
   assert.equal(upstreamOptions.headers.Authorization, 'Token deepgram-test-secret');
   assert.deepEqual(JSON.parse(upstreamOptions.body), { text: 'Bonjour Abdou, commençons.' });
 });
@@ -96,6 +96,22 @@ test('chaque sentiment produit une prosodie Deepgram distincte et sûre', async 
   }
   const params = seen.map(u => new URLSearchParams(u.split('?')[1]));
   assert.deepEqual(params.map(p => [p.get('expressivity'), p.get('speed')]), [
-    ['1', '0.95'], ['2', '1'], ['2', '1.05'], ['2', '1.1'], ['0', '0.95'], ['0', '0.95']
+    ['2', '0.9'], ['2', '0.95'], ['2', '0.95'], ['2', '1'], ['1', '0.9'], ['1', '0.9']
   ]);
+});
+
+test('le texte parlé est préparé avec de vraies pauses, sans liste ni débit robotique', async () => {
+  setupEnv(); const bodies = [];
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith('https://api.deepgram.com/')) { bodies.push(JSON.parse(options.body).text); return response(200, {}, { 'content-type': 'audio/mpeg' }); }
+    return setupSupabase(url);
+  };
+  const res = result();
+  await speak(appRequest({ text: '- Première étape : la plante capte la lumière\n- Ensuite, elle fabrique du sucre\n\nConclusion : la photosynthèse nourrit la plante', language: 'Français', emotion: 'encouragement' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(bodies.length, 1);
+  assert.match(bodies[0], /Première étape\. la plante capte la lumière\./);
+  assert.match(bodies[0], /Ensuite, elle fabrique du sucre\./);
+  assert.match(bodies[0], /Conclusion\. la photosynthèse nourrit la plante\.$/);
+  assert.doesNotMatch(bodies[0], /^-/m);
 });

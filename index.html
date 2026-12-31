@@ -84,8 +84,8 @@
         <label class="mode-title" for="directQuestion">Poser une question à Tata Prof</label>
         <span class="mode-description">Pose ta question, à l’écrit ou au micro : Tata Prof y répond directement, sans mini-cours ni quiz imposé.</span>
         <div class="question-input-row">
-          <textarea id="directQuestion" rows="2" placeholder="Ex. : Pourquoi la Première Guerre mondiale a-t-elle commencé ?" aria-label="Ta question à Tata Prof"></textarea>
-          <button id="directQuestionVoice" type="button" class="mic-button mic-compact" aria-label="Dicter ma question à Tata Prof" title="Dicter ma question">
+          <textarea id="directQuestion" rows="4" placeholder="Ex. : Pourquoi la Première Guerre mondiale a-t-elle commencé ?" aria-label="Ta question à Tata Prof"></textarea>
+          <button id="directQuestionVoice" type="button" class="mic-button mic-compact question-mic" aria-label="Dicter ma question à Tata Prof" title="Dicter ma question">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
             <span id="directQuestionVoiceLabel">Dicter</span>
           </button>
@@ -108,11 +108,13 @@
     <div id="directThread" class="direct-thread" aria-live="polite"></div>
     <div class="direct-compose">
       <label class="sr-only" for="directFollowup">Ta question ou ta demande de précision</label>
-      <textarea id="directFollowup" rows="2" placeholder="Pose une autre question, ou demande une précision sur la réponse…" aria-label="Ta question ou ta demande de précision"></textarea>
-      <button id="directFollowupVoice" type="button" class="mic-button mic-compact" aria-label="Dicter ma question" title="Dicter ma question">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
-        <span id="directFollowupVoiceLabel">Dicter</span>
-      </button>
+      <div class="direct-compose-row">
+        <textarea id="directFollowup" rows="4" placeholder="Pose une autre question, ou demande une précision sur la réponse…" aria-label="Ta question ou ta demande de précision"></textarea>
+        <button id="directFollowupVoice" type="button" class="mic-button mic-compact question-mic" aria-label="Dicter ma question" title="Dicter ma question">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
+          <span id="directFollowupVoiceLabel">Dicter</span>
+        </button>
+      </div>
       <button id="askFollowup" type="button" disabled>Envoyer</button>
     </div>
     <small id="directStatus" class="wallet-status" role="status" aria-live="polite"></small>
