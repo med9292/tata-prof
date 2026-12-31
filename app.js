@@ -162,7 +162,9 @@ function formatDate(value) {
 function renderWallet(wallet) {
   accountWallet = wallet;
   $('creditBalance').textContent = wallet ? String(wallet.credits_balance ?? 0) : '—';
-  $('freeTrialStatus').textContent = wallet?.free_experience_used ? 'Ton expérience gratuite a déjà été utilisée.' : 'Ta première séance complète est offerte.';
+  $('freeTrialStatus').textContent = wallet?.free_experience_used ? 'Ton expérience gratuite a déjà été utilisée.' : 'Ta première séance complète est offerte, avec 5 questions libres offertes.';
+  const directBalance = $('directBalance');
+  if (directBalance) directBalance.textContent = wallet ? `Questions libres restantes : ${Number(wallet.direct_questions_remaining) || 0} — chaque crédit (300 FCFA) offre 1 cours complet + 5 questions libres.` : '';
 }
 function renderHistory(container, rows, emptyText, titleFor, detailFor) {
   container.replaceChildren();
@@ -181,7 +183,7 @@ async function loadAccountData() {
   if (!signedInUser) return;
   const userId = signedInUser.id;
   const [walletResult, ordersResult, ledgerResult] = await Promise.all([
-    db.from('course_wallets').select('credits_balance,free_experience_used,updated_at').eq('user_id', userId).maybeSingle(),
+    db.from('course_wallets').select('credits_balance,direct_questions_remaining,free_experience_used,updated_at').eq('user_id', userId).maybeSingle(),
     db.from('course_orders').select('id,courses_count,amount_fcfa,status,created_at,paid_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
     db.from('course_ledger').select('delta,entry_type,created_at,metadata').eq('user_id', userId).order('created_at', { ascending: false }).limit(30)
   ]);
@@ -189,7 +191,7 @@ async function loadAccountData() {
   if (walletResult.error) $('walletStatus').textContent = 'Impossible de charger le solde pour le moment.';
   else { renderWallet(walletResult.data || { credits_balance: 0, free_experience_used: false }); $('walletStatus').textContent = ''; }
   const orderStates = { pending: 'En attente de paiement', paid: 'Paiement confirmé', failed: 'Échec du paiement', cancelled: 'Commande annulée', refunded: 'Remboursée' };
-  renderHistory($('purchaseHistory'), ordersResult.error ? [] : ordersResult.data, ordersResult.error ? 'Impossible de charger les achats pour le moment.' : 'Aucun achat pour le moment.', row => `${row.courses_count} cours · ${formatMoney(row.amount_fcfa)}`, row => orderStates[row.status] || row.status);
+  renderHistory($('purchaseHistory'), ordersResult.error ? [] : ordersResult.data, ordersResult.error ? 'Impossible de charger les achats pour le moment.' : 'Aucun achat pour le moment.', row => `${row.courses_count} crédit(s) · ${formatMoney(row.amount_fcfa)}`, row => orderStates[row.status] || row.status);
   const ledgerLabels = { free_experience: 'Première expérience gratuite', course_consumption: 'Cours lancé', purchase: 'Crédits achetés', refund: 'Remboursement', adjustment: 'Ajustement du solde' };
   renderHistory($('creditHistory'), ledgerResult.error ? [] : ledgerResult.data, ledgerResult.error ? 'Impossible de charger l’historique pour le moment.' : 'Aucun mouvement de crédits pour le moment.', row => ledgerLabels[row.entry_type] || 'Mouvement de crédits', row => row.delta > 0 ? `+${row.delta} crédit(s)` : row.delta < 0 ? `${row.delta} crédit` : '0 crédit · séance gratuite');
 }
@@ -202,14 +204,14 @@ async function prepareCourseOrder() {
   const userId = signedInUser?.id;
   if (!userId) return;
   const quantity = Number($('courseQuantity').value);
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) { $('orderStatus').textContent = 'Choisis une quantité valide, entre 1 et 100 cours.'; return; }
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) { $('orderStatus').textContent = 'Choisis une quantité valide, entre 1 et 100 crédits.'; return; }
   $('prepareOrder').disabled = true;
   try {
     pendingOrderKey ||= makeIdempotencyKey('order');
     const { data, error } = await db.rpc('create_course_order', { p_courses_count: quantity, p_idempotency_key: pendingOrderKey });
     if (error) throw error;
     if (signedInUser?.id !== userId) return;
-    $('orderStatus').textContent = `Commande de ${data.courses_count} cours créée pour ${formatMoney(data.amount_fcfa)}. Paiement non configuré : aucun crédit ne sera ajouté avant une confirmation vérifiée.`;
+    $('orderStatus').textContent = `Commande de ${data.courses_count} crédit(s) créée pour ${formatMoney(data.amount_fcfa)}. Paiement non configuré : aucun crédit ne sera ajouté avant une confirmation vérifiée.`;
     await loadAccountData();
   } catch (error) {
     if (signedInUser?.id !== userId) return;
@@ -322,6 +324,7 @@ function readCachedCourses(userId = signedInUser?.id) {
 }
 function cacheCourses(rows, userId = signedInUser?.id) {
   if (!userId) return;
+  rows = (Array.isArray(rows) ? rows : []).filter(item => isStoredCourse(item));
   try {
     const safeRows = (Array.isArray(rows) ? rows : []).map(item => item?.audio_info ? { ...item, audio_info: { storage_path: item.audio_info.storage_path, emotion: item.audio_info.emotion, language: item.audio_info.language, char_count: item.audio_info.char_count, byte_size: item.audio_info.byte_size, updated_at: item.audio_info.updated_at } } : item);
     localStorage.setItem(coursesStorageKey(userId), JSON.stringify(safeRows));
@@ -340,14 +343,20 @@ function scoreOf(item) {
   return null;
 }
 function isValidated(item) { const sc = scoreOf(item); return sc === null ? null : sc >= 70; }
+const DIRECT_SESSION_MODES = ['direct', 'topic'];
+function isStoredCourse(item) {
+  const mode = String(item?.session_mode || '').trim().toLowerCase();
+  const kind = String(item?.source_kind || '').trim().toLowerCase();
+  return !DIRECT_SESSION_MODES.includes(mode) && !DIRECT_SESSION_MODES.includes(kind) && kind !== 'theme';
+}
 function filteredCourses() {
   const query = String($('courseSearch')?.value || '').trim().toLowerCase();
   const subject = $('courseSubjectFilter')?.value || '';
   const sort = $('courseSort')?.value || 'newest';
-  let rows = myCourses.filter(item => {
+  let rows = myCourses.filter(item => isStoredCourse(item) && (() => {
     const hay = `${item.title || ''} ${subjectOf(item)} ${item.level || ''} ${item.source_label || ''}`.toLowerCase();
     return (!query || hay.includes(query)) && (!subject || subjectOf(item) === subject);
-  });
+  })());
   rows.sort((a, b) => {
     if (sort === 'oldest') return new Date(a.created_at || 0) - new Date(b.created_at || 0);
     if (sort === 'score') return (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1);
@@ -472,7 +481,7 @@ async function ensureCourseAudio(item, userId = signedInUser?.id) {
   return freshInfo;
 }
 async function generateFinishedCourseAudio(item, userId = signedInUser?.id) {
-  if (!item?.id || !userId || !navigator.onLine) return null;
+  if (!item?.id || !userId || !navigator.onLine || !isStoredCourse(item)) return null;
   try { return await ensureCourseAudio(item, userId); }
   catch (error) { console.warn('course_audio_generation_failed', String(error?.message || error)); return null; }
 }
@@ -962,7 +971,7 @@ function updateDirectQuota() {
   const el = $('directQuota'); if (!el) return;
   if (directRemaining === null || directRemaining === undefined) { el.textContent = ''; return; }
   const n = Number(directRemaining);
-  el.textContent = n > 0 ? `Plus que ${n} question${n > 1 ? 's' : ''} indépendante${n > 1 ? 's' : ''} dans ce pack de 5. Les précisions sur une réponse ne comptent pas.` : 'Ton pack de 5 questions est épuisé. Les précisions sur la dernière réponse restent possibles.';
+  el.textContent = n > 0 ? `Plus que ${n} question${n > 1 ? 's' : ''} libre${n > 1 ? 's' : ''} offerte${n > 1 ? 's' : ''} (5 par crédit acheté). Les précisions sur une réponse ne comptent pas.` : 'Tes questions libres offertes sont épuisées. Les précisions sur la dernière réponse restent possibles.';
 }
 function renderDirectTurn(turn) {
   const card = document.createElement('article'); card.className = 'direct-turn';
@@ -989,8 +998,8 @@ async function askDirectQuestion(question, { clarification = false } = {}) {
     say(result.answer, VOICE_EMOTIONS.includes(result.emotion) ? result.emotion : 'encouragement');
   } catch (error) {
     if (signedInUser?.id !== userId) return;
-    if (error?.code === 'insufficient_credits' || error?.code === 'quota') { $('directStatus').textContent = 'Ton pack de questions est épuisé. Un crédit = 1 cours complet ou 5 questions indépendantes.'; showInsufficientCredits(); }
-    else if (error?.code === 'insufficient_direct_questions') { $('directStatus').textContent = 'Ton pack de 5 questions indépendantes est épuisé. Les demandes de précision sur la dernière réponse restent gratuites.'; }
+    if (error?.code === 'insufficient_credits' || error?.code === 'quota') { $('directStatus').textContent = 'Tes questions libres offertes sont épuisées. Chaque crédit (300 FCFA) offre 1 cours complet + 5 questions libres.'; showInsufficientCredits(); }
+    else if (error?.code === 'insufficient_direct_questions') { $('directStatus').textContent = 'Tes questions libres offertes sont épuisées. Les demandes de précision sur la dernière réponse restent gratuites.'; }
     else { $('directStatus').textContent = 'Impossible de répondre pour le moment. Réessaie dans quelques instants.'; console.error('direct_question_failed', String(error?.code || error)); }
   }
 }

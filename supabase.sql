@@ -311,10 +311,10 @@ BEGIN
     SELECT credits_balance INTO v_balance FROM public.course_wallets WHERE user_id = v_user_id;
   ELSIF NOT v_wallet.free_experience_used THEN
     v_type := 'free_experience'; v_delta := 0; v_is_free := true;
-    UPDATE public.course_wallets SET free_experience_used = true, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
+    UPDATE public.course_wallets SET free_experience_used = true, direct_questions_remaining = direct_questions_remaining + 5, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
   ELSIF v_wallet.credits_balance > 0 THEN
     v_type := 'course_consumption'; v_delta := -1; v_is_free := false;
-    UPDATE public.course_wallets SET credits_balance = credits_balance - 1, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
+    UPDATE public.course_wallets SET credits_balance = credits_balance - 1, direct_questions_remaining = direct_questions_remaining + 5, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
   ELSE
     RETURN jsonb_build_object('allowed', false, 'reason', 'insufficient_credits', 'credits_remaining', v_wallet.credits_balance);
   END IF;
@@ -396,7 +396,9 @@ REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated
 CREATE INDEX IF NOT EXISTS results_user_created_idx ON public.results (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS course_ledger_session_created_idx ON public.course_ledger (session_id, created_at DESC);
 
--- Questions directes : 1 crédit = 5 questions indépendantes (migration direct_questions_pack_of_5)
+-- Questions directes : le compteur de 5 questions est OFFERT avec chaque crédit
+-- (1 crédit = 1 cours complet PDF/photo + 5 questions libres). Les questions
+-- libres ne créent ni ne consomment jamais un crédit à elles seules.
 -- Les précisions sur une réponse déjà fournie (p_clarification = true) ne consomment rien.
 -- Le compte de test du propriétaire reste exempté, comme pour start_course.
 ALTER TABLE public.course_wallets
@@ -424,22 +426,10 @@ BEGIN
   IF COALESCE(p_clarification,false) THEN
     RETURN jsonb_build_object('allowed', true, 'kind', 'clarification', 'remaining', v_wallet.direct_questions_remaining, 'credits_remaining', v_wallet.credits_balance);
   END IF;
+  -- Les questions libres consomment UNIQUEMENT le compteur offert avec les credits.
+  -- Elles ne creent ni ne consomment jamais un credit a elles seules.
   IF v_wallet.direct_questions_remaining > 0 THEN
     UPDATE public.course_wallets SET direct_questions_remaining = direct_questions_remaining - 1, updated_at = now() WHERE user_id = v_user_id RETURNING direct_questions_remaining, credits_balance INTO v_balance, v_wallet.credits_balance;
-    RETURN jsonb_build_object('allowed', true, 'kind', 'question', 'remaining', v_balance, 'credits_remaining', v_wallet.credits_balance);
-  END IF;
-  IF NOT v_wallet.free_experience_used THEN
-    UPDATE public.course_wallets SET free_experience_used = true, direct_questions_remaining = 4, updated_at = now() WHERE user_id = v_user_id RETURNING direct_questions_remaining, credits_balance INTO v_balance, v_wallet.credits_balance;
-    INSERT INTO public.course_ledger (user_id, delta, entry_type, idempotency_key, metadata)
-    VALUES (v_user_id, 0, 'free_experience', 'direct-pack-free:' || v_user_id::text, jsonb_build_object('kind', 'direct_questions_pack', 'questions', 5))
-    ON CONFLICT (user_id, idempotency_key) DO NOTHING;
-    RETURN jsonb_build_object('allowed', true, 'kind', 'question', 'remaining', v_balance, 'credits_remaining', v_wallet.credits_balance);
-  END IF;
-  IF v_wallet.credits_balance > 0 THEN
-    UPDATE public.course_wallets SET credits_balance = credits_balance - 1, direct_questions_remaining = 5, updated_at = now() WHERE user_id = v_user_id RETURNING direct_questions_remaining, credits_balance INTO v_balance, v_wallet.credits_balance;
-    INSERT INTO public.course_ledger (user_id, delta, entry_type, idempotency_key, metadata)
-    VALUES (v_user_id, -1, 'course_consumption', 'direct-pack-' || gen_random_uuid()::text, jsonb_build_object('kind', 'direct_questions_pack', 'questions', 5))
-    ON CONFLICT (user_id, idempotency_key) DO NOTHING;
     RETURN jsonb_build_object('allowed', true, 'kind', 'question', 'remaining', v_balance, 'credits_remaining', v_wallet.credits_balance);
   END IF;
   RETURN jsonb_build_object('allowed', false, 'reason', 'insufficient_direct_questions', 'remaining', 0, 'credits_remaining', v_wallet.credits_balance);
@@ -478,6 +468,9 @@ BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'authentication required' USING ERRCODE = '42501'; END IF;
   SELECT * INTO v_session FROM public.study_sessions WHERE id = p_session_id AND user_id = auth.uid();
   IF NOT FOUND THEN RETURN jsonb_build_object('allowed', false, 'reason', 'not_found_or_forbidden'); END IF;
+  IF v_session.session_mode = 'direct' OR v_session.source_kind = 'direct' THEN
+    RETURN jsonb_build_object('allowed', false, 'reason', 'direct_questions_not_stored');
+  END IF;
   SELECT COALESCE(jsonb_agg(q ORDER BY ord), '[]'::jsonb) INTO v_questions
   FROM jsonb_array_elements(COALESCE(v_session.questions, '[]'::jsonb)) WITH ORDINALITY AS t(q, ord);
   v_weak := COALESCE(v_session.weak_topics, ARRAY[]::text[]);

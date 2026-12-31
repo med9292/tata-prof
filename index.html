@@ -183,16 +183,17 @@
     <p class="view-intro">Tes préférences sont synchronisées avec ton compte pour les retrouver sur tes appareils.</p>
     <section class="wallet-card" aria-labelledby="walletTitle">
       <div class="wallet-heading">
-        <div><p class="eyebrow">Tes crédits</p><h2 id="walletTitle">Cours disponibles</h2></div>
+        <div><p class="eyebrow">Tes crédits</p><h2 id="walletTitle">Crédits disponibles</h2></div>
         <strong id="creditBalance" class="wallet-balance" aria-live="polite">—</strong>
       </div>
       <p id="freeTrialStatus" class="wallet-note" aria-live="polite">Chargement de ton expérience gratuite…</p>
       <small id="walletStatus" class="wallet-status" role="status" aria-live="polite"></small>
-      <p class="unit-price">Prix fixe : <strong>300 FCFA par cours</strong></p>
-      <label for="courseQuantity">Nombre de cours à acheter (1 à 100)</label>
+      <p class="unit-price">Prix fixe : <strong>300 FCFA le crédit</strong> — 1 cours complet (PDF/photo) <strong>plus 5 questions libres offertes</strong></p>
+      <label for="courseQuantity">Nombre de crédits à acheter (1 à 100)</label>
       <input id="courseQuantity" type="number" min="1" max="100" step="1" value="1" inputmode="numeric">
       <p id="orderTotal" class="order-total" aria-live="polite">Montant total : 300 FCFA</p>
       <button id="prepareOrder" type="button">Préparer ma commande</button>
+      <p id="directBalance" class="wallet-note" aria-live="polite"></p>
       <small id="orderStatus" class="wallet-status" role="status" aria-live="polite"></small>
       <div class="history-section">
         <h2>Historique des achats</h2>

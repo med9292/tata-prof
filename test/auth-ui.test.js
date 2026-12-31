@@ -177,3 +177,28 @@ test('réécoute Mes cours : audio stocké dans Supabase, uniquement pour les co
   assert.match(app, /storage\.from\(COURSE_AUDIO_BUCKET\)\.remove\(\[audioPath\]\)/);
   assert.doesNotMatch(app, /courseListen[\s\S]{0,200}id="courseListen"[^>]*onclick[^>]*speak\(courseListenText/);
 });
+
+test('règle crédit : 1 crédit = 1 cours complet PDF/photo + 5 questions libres ; les questions libres ne sont jamais stockées dans Mes cours', () => {
+  // Base : chaque crédit (et l'expérience gratuite) offre +5 questions libres.
+  assert.equal((sql.match(/direct_questions_remaining = direct_questions_remaining \+ 5/g) || []).length, 2, 'start_course offre +5 (gratuit et payant)');
+  assert.doesNotMatch(sql, /direct-pack-/);
+  assert.doesNotMatch(sql, /direct_questions_remaining = 5, updated_at/);
+  assert.match(sql, /Les questions libres consomment UNIQUEMENT le compteur offert avec les credits\./);
+  assert.match(sql, /direct_questions_not_stored/);
+  assert.match(sql, /v_session\.session_mode = 'direct' OR v_session\.source_kind = 'direct'/);
+  // Interface : prix et soldes alignés sur la règle.
+  assert.match(html, /300 FCFA le crédit/);
+  assert.match(html, /1 cours complet \(PDF\/photo\) <strong>plus 5 questions libres offertes<\/strong>/);
+  assert.match(html, /<p id="directBalance"/);
+  assert.match(html, /<h2 id="walletTitle">Crédits disponibles<\/h2>/);
+  assert.match(app, /direct_questions_remaining,free_experience_used/);
+  assert.match(app, /Questions libres restantes :/);
+  assert.match(app, /chaque crédit \(300 FCFA\) offre 1 cours complet \+ 5 questions libres/);
+  // Mes cours : seuls les cours PDF/photo/document sont conservés.
+  assert.match(app, /const DIRECT_SESSION_MODES = \['direct', 'topic'\];/);
+  assert.match(app, /function isStoredCourse\(item\)/);
+  assert.match(app, /myCourses\.filter\(item => isStoredCourse\(item\)/);
+  assert.match(app, /rows = \(Array\.isArray\(rows\) \? rows : \[\]\)\.filter\(item => isStoredCourse\(item\)\)/);
+  assert.match(app, /!navigator\.onLine \|\| !isStoredCourse\(item\)\) return null/);
+  assert.doesNotMatch(app, /Un crédit = 1 cours complet ou 5 questions/);
+});
