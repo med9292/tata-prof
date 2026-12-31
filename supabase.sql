@@ -80,6 +80,7 @@ GRANT SELECT, INSERT ON public.results TO authenticated;
 CREATE TABLE IF NOT EXISTS public.profiles (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   display_name text NOT NULL DEFAULT '' CHECK (char_length(display_name) <= 80),
+  gender text NOT NULL DEFAULT '' CHECK (gender IN ('', 'homme', 'femme')),
   language text NOT NULL DEFAULT 'Français' CHECK (char_length(language) <= 40),
   country text NOT NULL DEFAULT 'Sénégal' CHECK (char_length(country) <= 80),
   curriculum text NOT NULL DEFAULT '' CHECK (char_length(curriculum) <= 120),

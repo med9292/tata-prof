@@ -13,7 +13,7 @@ test('la page démarre sur la connexion, sans exposer l’accueil ni la navigati
   assert.match(html, /<section id="login" class="panel auth-panel">/);
   assert.match(html, /<section id="home" class="view" hidden>/);
   assert.match(html, /<nav id="bottomNav"[^>]*hidden>/);
-  assert.doesNotMatch(html, /Parler à Tata Prof|id="talk"/);
+  assert.doesNotMatch(html, /id="talk"/);
   const profileStart = html.indexOf('<section id="profile"');
   const profileEnd = html.indexOf('</section>', profileStart);
   const profile = html.slice(profileStart, html.indexOf('<section id="quiz"', profileStart));
@@ -28,7 +28,7 @@ test('l’accueil conserve ses choix de révision et seulement le bouton de lanc
   const end = html.indexOf('</section>', start);
   assert.ok(start >= 0 && end > start, 'la section d’accueil existe');
   const home = html.slice(start, end);
-  for (const text of ['Bienvenue dans ton espace', 'Comment veux-tu réviser ?', 'Importer un cours PDF', 'Photographier un cours', 'Réviser un thème']) {
+  for (const text of ['Comment veux-tu réviser ?', 'Importer un cours PDF', 'Photographier un cours', 'Réviser un thème']) {
     assert.ok(home.includes(text), `le texte « ${text} » appartient à l’accueil authentifié`);
   }
   assert.match(home, /<button id="go" disabled>Commencer la révision<\/button>/);
@@ -50,8 +50,10 @@ test('la dictée élève est dans le quiz et la sortie vocale utilise Deepgram, 
   const quizStart = html.indexOf('<section id="quiz"');
   const quizEnd = html.indexOf('</section>', quizStart);
   const quiz = html.slice(quizStart, quizEnd);
-  assert.match(quiz, /<button id="answerVoice"[^>]*>Dicter ma réponse<\/button>/);
-  assert.doesNotMatch(html.slice(html.indexOf('<section id="home"'), html.indexOf('</section>', html.indexOf('<section id="home"'))), /answerVoice|Parler à Tata Prof/);
+  assert.match(quiz, /<button id="answerVoice"[^>]*class="mic-button"[^>]*aria-label="Parler à Tata Prof/);
+  assert.match(quiz, /<span id="answerVoiceLabel">Parler à Tata Prof<\/span>/);
+  assert.match(quiz, /<svg viewBox="0 0 24 24"/);
+  assert.doesNotMatch(html.slice(html.indexOf('<section id="home"'), html.indexOf('</section>', html.indexOf('<section id="home"'))), /answerVoice/);
   assert.match(app, /class DeepgramVoice/);
   assert.match(app, /\/api\/deepgram-speak/);
   assert.match(app, /\/api\/deepgram-transcribe/);
@@ -67,4 +69,38 @@ test('profil, cours et progression sont chargés ou écrits avec l’identifiant
   assert.match(app, /user_id: userId, title/);
   assert.match(app, /user_id: userId, score: percent/);
   assert.match(app, /if \(!signedInUser\) \{[\s\S]*?return false;/);
+});
+
+test('accueil : une seule salutation, accordée selon le genre du profil', () => {
+  assert.doesNotMatch(html, /Bienvenue dans ton espace/);
+  assert.equal((html.match(/Bonjour/g) || []).length, 1, 'une seule salutation dans le HTML');
+  assert.match(html, /<label for="profileGender">/);
+  assert.match(html, /<select id="profileGender">[\s\S]*?<option value="homme">Un homme<\/option>[\s\S]*?<option value="femme">Une femme<\/option>/);
+  assert.match(app, /function agreedWelcome\(profile = \{\}\)/);
+  assert.match(app, /profile\.gender === 'femme' \? 'prête' : 'prêt'/);
+  assert.match(app, /gender: \['homme', 'femme'\]\.includes\(\$\('profileGender'\)\?\.value\)/);
+  assert.match(app, /select\('display_name,gender,language/);
+  assert.doesNotMatch(app, /Bonjour \$\{name\} ! Prêt/);
+});
+
+test('reprise de séance : aucune salutation d\'accueil, on repart sur la question en cours', () => {
+  assert.match(app, /salutation d'accueil/);
+  assert.match(app, /async function restartCourse\(id\) \{[\s\S]*?voiceAgent\.clearAudio\(\)/);
+  assert.doesNotMatch(app, /event === 'SIGNED_IN' && signedInUser\?\.id === user\.id\) \{[\s\S]{0,200}Bonjour/);
+});
+
+test('navigation : de vraies icônes SVG thématiques pour les 4 onglets', () => {
+  for (const view of ['home', 'courses', 'progress', 'profile']) {
+    assert.match(html, new RegExp(`data-view="${view}"[^>]*><span class="nav-icon"[^>]*><svg viewBox="0 0 24 24"`), `icône SVG pour ${view}`);
+  }
+  assert.doesNotMatch(html, /⌂|▤|◷/);
+  assert.match(css, /\.nav-item\.active \.nav-icon\{[^}]*linear-gradient/);
+  assert.match(css, /\.nav-item:hover[^}]*\.nav-icon svg\{transform:scale\(1\.12\)\}/);
+});
+
+test('survol et lueur sur les boutons et les champs de saisie', () => {
+  assert.match(css, /button:hover:not\(:disabled\)\{[^}]*box-shadow:[^}]*#b9812e/);
+  assert.match(css, /:focus\{border-color:var\(--gold\);box-shadow:[^}]*#b9812e/);
+  assert.match(css, /\.mic-button\{[^}]*linear-gradient\(135deg,var\(--burgundy\)/);
+  assert.match(css, /\.mic-button\.listening\{/);
 });

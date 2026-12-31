@@ -45,6 +45,7 @@ const authHeader = session => session ? { Authorization: `Bearer ${session.acces
 function currentProfile() {
   return {
     display_name: $('profileName').value.trim(),
+    gender: ['homme', 'femme'].includes($('profileGender')?.value) ? $('profileGender').value : '',
     language: $('profileLanguage').value || 'Français',
     country: $('profileCountry').value.trim() || 'Sénégal',
     level: $('profileLevel').value || 'Lycée',
@@ -110,14 +111,20 @@ const parse = text => {
   return JSON.parse(text.slice(start, end + 1));
 };
 function profileStorageKey(userId = signedInUser?.id) { return userId ? `tata-prof-profile:${userId}` : ''; }
+function agreedWelcome(profile = {}) {
+  const name = String(profile.display_name || '').trim();
+  const ready = profile.gender === 'femme' ? 'prête' : 'prêt';
+  return name ? `Bonjour ${name}, ${ready} pour ta séance de révision ?` : `Bonjour ! ${ready.charAt(0).toUpperCase()}${ready.slice(1)} pour ta séance de révision ?`;
+}
 function applyProfile(profile = {}) {
   $('profileName').value = profile.display_name || '';
+  if ($('profileGender')) $('profileGender').value = ['homme', 'femme'].includes(profile.gender) ? profile.gender : '';
   $('profileLanguage').value = profile.language || 'Français';
   $('profileCountry').value = profile.country || 'Sénégal';
   $('profileLevel').value = profile.level || 'Lycée';
   $('profileClass').value = profile.class_name || '';
   $('profileTrack').value = profile.track || '';
-  $('welcomeTitle').textContent = profile.display_name ? `Bonjour ${profile.display_name}, prêt·e pour ta séance ?` : 'Prêt·e pour ta séance de révision ?';
+  $('welcomeTitle').textContent = agreedWelcome(profile);
 }
 async function loadProfile(userId) {
   if (!signedInUser || signedInUser.id !== userId) return;
@@ -126,7 +133,7 @@ async function loadProfile(userId) {
   catch (error) { console.warn('profile_storage_unavailable', String(error?.message || error)); }
   if (signedInUser?.id !== userId) return;
   applyProfile(profile);
-  const { data, error } = await db.from('profiles').select('display_name,language,country,curriculum,level,class_name,track,voice_preferences').eq('user_id', userId).maybeSingle();
+  const { data, error } = await db.from('profiles').select('display_name,gender,language,country,curriculum,level,class_name,track,voice_preferences').eq('user_id', userId).maybeSingle();
   if (signedInUser?.id !== userId || error || !data) return;
   profile = { ...profile, ...data };
   applyProfile(profile);
@@ -311,6 +318,8 @@ async function loadCourses() {
 async function restartCourse(id) {
   const userId = signedInUser?.id;
   if (!userId) return;
+  // Reprise d'une séance déjà commencée : ne jamais redire la salutation d'accueil.
+  voiceAgent.clearAudio();
   const { data: item, error } = await db.from('study_sessions').select('id,title,level,course_text,session_mode,profile_snapshot,question_count,questions,current_question,score_points,weak_topics,session_status').eq('id', id).eq('user_id', userId).single();
   if (signedInUser?.id !== userId) return;
   if (error || !item?.course_text) return say('Ce cours ne contient pas encore de texte à réviser.');
@@ -320,6 +329,9 @@ async function restartCourse(id) {
     const restoredMode = item.session_mode || 'document', restoredProfile = item.profile_snapshot || currentProfile();
     const restoredLevel = item.level || restoredProfile.level || 'Lycée';
     if (['active','preparing'].includes(item.session_status) && storedQuestions.length) {
+      // Séance en cours : reprise directe sur la question en cours, sans phrase d'accueil.
+      const resumedProfile = { ...currentProfile(), ...restoredProfile };
+      if (!resumedProfile.gender) resumedProfile.gender = currentProfile().gender || '';
       pendingStart = { id: item.id, title: item.title, level: restoredLevel, course: item.course_text, questions: storedQuestions, sessionMode: restoredMode, profile: restoredProfile, userId, currentQuestion: Math.min(Number(item.current_question) || 0, storedQuestions.length - 1), scorePoints: Number(item.score_points) || 0, weakTopics: item.weak_topics || [] };
       await launchPendingStart();
     } else {
@@ -441,7 +453,8 @@ class DeepgramVoice {
     recorder.onstop = async () => {
       const blob = new Blob(this.chunks, { type: recorder.mimeType || 'audio/webm' });
       this.stream?.getTracks().forEach(track => track.stop()); this.stream = null; this.recorder = null; this.chunks = [];
-      $('answerVoice').disabled = true; $('answerVoice').textContent = 'Transcription…';
+      $('answerVoice').disabled = true; $('answerVoice').classList.remove('listening');
+      const micLabel = $('answerVoiceLabel'); if (micLabel) micLabel.textContent = 'Transcription…';
       setVoiceStatus('Transcription Deepgram avec détection de langue…', 'listening');
       try {
         if (!blob.size) throw new Error('empty_audio');
@@ -458,9 +471,10 @@ class DeepgramVoice {
       } catch (error) {
         console.error('deepgram_stt_failed', String(error?.message || error));
         setVoiceStatus('Transcription indisponible. Vérifie le micro et réessaie.', 'error');
-      } finally { $('answerVoice').disabled = false; $('answerVoice').textContent = 'Dicter ma réponse'; }
+      } finally { $('answerVoice').disabled = false; const lbl = $('answerVoiceLabel'); if (lbl) lbl.textContent = 'Parler à Tata Prof'; }
     };
-    recorder.start(); $('answerVoice').textContent = 'Arrêter la dictée';
+    recorder.start(); $('answerVoice').classList.add('listening');
+    const startLabel = $('answerVoiceLabel'); if (startLabel) startLabel.textContent = 'Arrêter la dictée';
     setVoiceStatus('Écoute… appuie sur « Arrêter la dictée » quand tu as fini.', 'listening');
   }
   stopListening() { if (this.recorder?.state === 'recording') this.recorder.stop(); }
@@ -515,7 +529,7 @@ function clearPersonalUi() {
   $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('topic').value = '';
   $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
-  $('answerVoice').textContent = 'Dicter ma réponse'; $('answerVoice').disabled = false;
+  $('answerVoice').classList.remove('listening'); const micReset = $('answerVoiceLabel'); if (micReset) micReset.textContent = 'Parler à Tata Prof'; $('answerVoice').disabled = false;
   $('lessonText').textContent = ''; $('lessonPanel').open = false; $('lessonPanel').hidden = true;
   $('score').textContent = ''; $('bilan').textContent = ''; $('next').hidden = true;
   $('progressSummary').replaceChildren(); $('resultsList').replaceChildren(); $('coursesList').replaceChildren();
@@ -544,10 +558,6 @@ db.auth.onAuthStateChange((event, session) => {
   if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || accountChanged) setTimeout(async () => {
     try { await loadProfile(user.id); await loadAccountData(); }
     catch (error) { console.warn('profile_load_failed', String(error?.message || error)); }
-    if (event === 'SIGNED_IN' && signedInUser?.id === user.id) {
-      const name = $('profileName').value.trim();
-      say(name ? `Bonjour ${name} ! Prêt·e pour ta séance de révision ?` : 'Bonjour ! Prêt·e pour ta séance de révision ?');
-    }
   }, 0);
 });
 
