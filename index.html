@@ -187,8 +187,12 @@
         <strong id="creditBalance" class="wallet-balance" aria-live="polite">—</strong>
       </div>
       <p id="freeTrialStatus" class="wallet-note" aria-live="polite">Chargement de ton expérience gratuite…</p>
+      <div class="wallet-counters" aria-label="Tes compteurs">
+        <div class="wallet-counter"><span>Crédits restants</span><strong id="creditCounter">—</strong></div>
+        <div class="wallet-counter"><span>Questions offertes restantes</span><strong id="directCounter">—</strong></div>
+      </div>
       <small id="walletStatus" class="wallet-status" role="status" aria-live="polite"></small>
-      <p class="unit-price">Prix fixe : <strong>300 FCFA le crédit</strong> — 1 cours complet (PDF/photo) <strong>plus 5 questions libres offertes</strong></p>
+      <p class="unit-price">Prix fixe : <strong>300 FCFA le crédit</strong> — 1 cours complet (PDF/photo) <strong>plus 3 questions libres offertes</strong></p>
       <label for="courseQuantity">Nombre de crédits à acheter (1 à 100)</label>
       <input id="courseQuantity" type="number" min="1" max="100" step="1" value="1" inputmode="numeric">
       <p id="orderTotal" class="order-total" aria-live="polite">Montant total : 300 FCFA</p>

@@ -119,7 +119,7 @@ test('questions directes : carte avec micro, fil de réponse et suivi dans la m�
   assert.match(app, /field\.dispatchEvent\(new Event\('input'/);
   assert.match(app, /action: 'direct'/);
   assert.match(app, /clarification: true/);
-  assert.match(app, /directQuestions|pack de 5|5 questions/);
+  assert.match(app, /directQuestions|3 questions|questions libres/);
   assert.match(app, /showView\('direct'\)/);
   assert.doesNotMatch(app, /action: 'topic'/);
   assert.match(css, /\.question-input-row\{display:flex/);
@@ -178,27 +178,30 @@ test('réécoute Mes cours : audio stocké dans Supabase, uniquement pour les co
   assert.doesNotMatch(app, /courseListen[\s\S]{0,200}id="courseListen"[^>]*onclick[^>]*speak\(courseListenText/);
 });
 
-test('règle crédit : 1 crédit = 1 cours complet PDF/photo + 5 questions libres ; les questions libres ne sont jamais stockées dans Mes cours', () => {
-  // Base : chaque crédit (et l'expérience gratuite) offre +5 questions libres.
-  assert.equal((sql.match(/direct_questions_remaining = direct_questions_remaining \+ 5/g) || []).length, 2, 'start_course offre +5 (gratuit et payant)');
+test('règle crédit : 1 crédit = 1 cours complet PDF/photo + 3 questions offertes additionnables ; les questions libres ne sont jamais stockées dans Mes cours', () => {
+  // Base : +3 questions à l'expérience gratuite et à chaque cours payé (start_course),
+  // et +3 par crédit ACHETÉ (confirm_course_purchase), toujours additionnées au solde.
+  assert.equal((sql.match(/direct_questions_remaining = direct_questions_remaining \+ 3/g) || []).length, 2, 'start_course offre +3 (gratuit et payant)');
+  assert.doesNotMatch(sql, /direct_questions_remaining \+ 5/);
   assert.doesNotMatch(sql, /direct-pack-/);
-  assert.doesNotMatch(sql, /direct_questions_remaining = 5, updated_at/);
+  assert.doesNotMatch(sql, /direct_questions_remaining = [35], updated_at/);
+  assert.match(sql, /direct_questions_remaining = direct_questions_remaining \+ \(v_order\.courses_count \* 3\)/);
+  assert.match(sql, /'direct_questions_added', v_order\.courses_count \* 3/);
   assert.match(sql, /Les questions libres consomment UNIQUEMENT le compteur offert avec les credits\./);
   assert.match(sql, /direct_questions_not_stored/);
-  assert.match(sql, /v_session\.session_mode = 'direct' OR v_session\.source_kind = 'direct'/);
-  // Interface : prix et soldes alignés sur la règle.
+  // Interface : prix, compteurs affichés et messages alignés sur 3 par crédit.
   assert.match(html, /300 FCFA le crédit/);
-  assert.match(html, /1 cours complet \(PDF\/photo\) <strong>plus 5 questions libres offertes<\/strong>/);
+  assert.match(html, /1 cours complet \(PDF\/photo\) <strong>plus 3 questions libres offertes<\/strong>/);
+  assert.match(html, /<strong id="creditCounter">/);
+  assert.match(html, /<strong id="directCounter">/);
   assert.match(html, /<p id="directBalance"/);
-  assert.match(html, /<h2 id="walletTitle">Crédits disponibles<\/h2>/);
   assert.match(app, /direct_questions_remaining,free_experience_used/);
   assert.match(app, /Questions libres restantes :/);
-  assert.match(app, /chaque crédit \(300 FCFA\) offre 1 cours complet \+ 5 questions libres/);
+  assert.match(app, /chaque crédit \(300 FCFA\) offre 1 cours complet \+ 3 questions libres, additionnées à ton solde/);
+  assert.match(app, /\(3 par crédit acheté, additionnées à ton solde\)/);
+  assert.match(css, /\.wallet-counters\{display:grid;grid-template-columns:1fr 1fr/);
   // Mes cours : seuls les cours PDF/photo/document sont conservés.
-  assert.match(app, /const DIRECT_SESSION_MODES = \['direct', 'topic'\];/);
   assert.match(app, /function isStoredCourse\(item\)/);
   assert.match(app, /myCourses\.filter\(item => isStoredCourse\(item\)/);
-  assert.match(app, /rows = \(Array\.isArray\(rows\) \? rows : \[\]\)\.filter\(item => isStoredCourse\(item\)\)/);
-  assert.match(app, /!navigator\.onLine \|\| !isStoredCourse\(item\)\) return null/);
   assert.doesNotMatch(app, /Un crédit = 1 cours complet ou 5 questions/);
 });

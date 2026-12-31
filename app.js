@@ -162,9 +162,12 @@ function formatDate(value) {
 function renderWallet(wallet) {
   accountWallet = wallet;
   $('creditBalance').textContent = wallet ? String(wallet.credits_balance ?? 0) : '—';
-  $('freeTrialStatus').textContent = wallet?.free_experience_used ? 'Ton expérience gratuite a déjà été utilisée.' : 'Ta première séance complète est offerte, avec 5 questions libres offertes.';
+  $('freeTrialStatus').textContent = wallet?.free_experience_used ? 'Ton expérience gratuite a déjà été utilisée.' : 'Ta première séance complète est offerte, avec 3 questions libres offertes.';
   const directBalance = $('directBalance');
-  if (directBalance) directBalance.textContent = wallet ? `Questions libres restantes : ${Number(wallet.direct_questions_remaining) || 0} — chaque crédit (300 FCFA) offre 1 cours complet + 5 questions libres.` : '';
+  if (directBalance) directBalance.textContent = wallet ? `Questions libres restantes : ${Number(wallet.direct_questions_remaining) || 0} — chaque crédit (300 FCFA) offre 1 cours complet + 3 questions libres, additionnées à ton solde.` : '';
+  const creditCounter = $('creditCounter'), directCounter = $('directCounter');
+  if (creditCounter) creditCounter.textContent = wallet ? String(Number(wallet.credits_balance) || 0) : '—';
+  if (directCounter) directCounter.textContent = wallet ? String(Number(wallet.direct_questions_remaining) || 0) : '—';
 }
 function renderHistory(container, rows, emptyText, titleFor, detailFor) {
   container.replaceChildren();
@@ -969,9 +972,10 @@ async function readCourse(userId = signedInUser?.id) {
 
 function updateDirectQuota() {
   const el = $('directQuota'); if (!el) return;
+  if ((directRemaining === null || directRemaining === undefined) && accountWallet) directRemaining = Number(accountWallet.direct_questions_remaining) || 0;
   if (directRemaining === null || directRemaining === undefined) { el.textContent = ''; return; }
   const n = Number(directRemaining);
-  el.textContent = n > 0 ? `Plus que ${n} question${n > 1 ? 's' : ''} libre${n > 1 ? 's' : ''} offerte${n > 1 ? 's' : ''} (5 par crédit acheté). Les précisions sur une réponse ne comptent pas.` : 'Tes questions libres offertes sont épuisées. Les précisions sur la dernière réponse restent possibles.';
+  el.textContent = n > 0 ? `Plus que ${n} question${n > 1 ? 's' : ''} libre${n > 1 ? 's' : ''} offerte${n > 1 ? 's' : ''} (3 par crédit acheté, additionnées à ton solde). Les précisions sur une réponse ne comptent pas.` : 'Tes questions libres offertes sont épuisées. Les précisions sur la dernière réponse restent possibles.';
 }
 function renderDirectTurn(turn) {
   const card = document.createElement('article'); card.className = 'direct-turn';
@@ -998,7 +1002,7 @@ async function askDirectQuestion(question, { clarification = false } = {}) {
     say(result.answer, VOICE_EMOTIONS.includes(result.emotion) ? result.emotion : 'encouragement');
   } catch (error) {
     if (signedInUser?.id !== userId) return;
-    if (error?.code === 'insufficient_credits' || error?.code === 'quota') { $('directStatus').textContent = 'Tes questions libres offertes sont épuisées. Chaque crédit (300 FCFA) offre 1 cours complet + 5 questions libres.'; showInsufficientCredits(); }
+    if (error?.code === 'insufficient_credits' || error?.code === 'quota') { $('directStatus').textContent = 'Tes questions libres offertes sont épuisées. Chaque crédit (300 FCFA) offre 1 cours complet + 3 questions libres.'; showInsufficientCredits(); }
     else if (error?.code === 'insufficient_direct_questions') { $('directStatus').textContent = 'Tes questions libres offertes sont épuisées. Les demandes de précision sur la dernière réponse restent gratuites.'; }
     else { $('directStatus').textContent = 'Impossible de répondre pour le moment. Réessaie dans quelques instants.'; console.error('direct_question_failed', String(error?.code || error)); }
   }

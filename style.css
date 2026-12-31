@@ -129,6 +129,10 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .course-badge.validated{background:#e3f0e8;color:var(--success)}
 .course-badge.improve{background:#f9e8e8;color:var(--danger)}
 .course-badge.audio{background:#f3e5cf;color:var(--burgundy)}
+.wallet-counters{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.wallet-counter{background:#fff7e8;border:1px solid #e8d5ae;border-radius:14px;padding:10px 12px;text-align:center}
+.wallet-counter span{display:block;font-size:11px;font-weight:700;color:var(--burgundy);text-transform:uppercase;letter-spacing:.04em}
+.wallet-counter strong{font-size:22px;color:var(--burgundy)}
 .course-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .course-card-actions button{flex:1;min-width:130px}
 .course-detail{margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:20px;background:#fffdf9}

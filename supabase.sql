@@ -311,10 +311,10 @@ BEGIN
     SELECT credits_balance INTO v_balance FROM public.course_wallets WHERE user_id = v_user_id;
   ELSIF NOT v_wallet.free_experience_used THEN
     v_type := 'free_experience'; v_delta := 0; v_is_free := true;
-    UPDATE public.course_wallets SET free_experience_used = true, direct_questions_remaining = direct_questions_remaining + 5, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
+    UPDATE public.course_wallets SET free_experience_used = true, direct_questions_remaining = direct_questions_remaining + 3, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
   ELSIF v_wallet.credits_balance > 0 THEN
     v_type := 'course_consumption'; v_delta := -1; v_is_free := false;
-    UPDATE public.course_wallets SET credits_balance = credits_balance - 1, direct_questions_remaining = direct_questions_remaining + 5, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
+    UPDATE public.course_wallets SET credits_balance = credits_balance - 1, direct_questions_remaining = direct_questions_remaining + 3, updated_at = now() WHERE user_id = v_user_id RETURNING credits_balance INTO v_balance;
   ELSE
     RETURN jsonb_build_object('allowed', false, 'reason', 'insufficient_credits', 'credits_remaining', v_wallet.credits_balance);
   END IF;
@@ -340,6 +340,7 @@ AS $$
 DECLARE
   v_order public.course_orders%ROWTYPE;
   v_balance integer;
+  v_direct integer;
 BEGIN
   IF auth.role() <> 'service_role' THEN RAISE EXCEPTION 'service role required' USING ERRCODE = '42501'; END IF;
   IF p_payment_provider IS NULL OR char_length(trim(p_payment_provider)) < 2 OR p_payment_reference IS NULL OR char_length(trim(p_payment_reference)) < 4 THEN
@@ -352,8 +353,8 @@ BEGIN
       OR v_order.payment_reference IS DISTINCT FROM trim(p_payment_reference) THEN
       RAISE EXCEPTION 'payment confirmation does not match paid order' USING ERRCODE = '22023';
     END IF;
-    SELECT credits_balance INTO v_balance FROM public.course_wallets WHERE user_id = v_order.user_id;
-    RETURN jsonb_build_object('paid', true, 'already_confirmed', true, 'credits_remaining', COALESCE(v_balance, 0));
+    SELECT credits_balance, direct_questions_remaining INTO v_balance, v_direct FROM public.course_wallets WHERE user_id = v_order.user_id;
+    RETURN jsonb_build_object('paid', true, 'already_confirmed', true, 'credits_remaining', COALESCE(v_balance, 0), 'direct_questions_remaining', COALESCE(v_direct, 0));
   END IF;
   IF v_order.status <> 'pending' THEN RAISE EXCEPTION 'order is not pending' USING ERRCODE = '22023'; END IF;
 
@@ -361,12 +362,12 @@ BEGIN
   PERFORM 1 FROM public.course_wallets WHERE user_id = v_order.user_id FOR UPDATE;
   UPDATE public.course_orders SET status = 'paid', payment_provider = trim(p_payment_provider), payment_reference = trim(p_payment_reference), paid_at = now()
   WHERE id = v_order.id;
-  UPDATE public.course_wallets SET credits_balance = credits_balance + v_order.courses_count, updated_at = now()
-  WHERE user_id = v_order.user_id RETURNING credits_balance INTO v_balance;
+  UPDATE public.course_wallets SET credits_balance = credits_balance + v_order.courses_count, direct_questions_remaining = direct_questions_remaining + (v_order.courses_count * 3), updated_at = now()
+  WHERE user_id = v_order.user_id RETURNING credits_balance, direct_questions_remaining INTO v_balance, v_direct;
   INSERT INTO public.course_ledger (user_id, delta, entry_type, order_id, idempotency_key, metadata)
   VALUES (v_order.user_id, v_order.courses_count, 'purchase', v_order.id, 'purchase:' || v_order.id::text,
-    jsonb_build_object('amount_fcfa', v_order.amount_fcfa, 'payment_provider', trim(p_payment_provider)));
-  RETURN jsonb_build_object('paid', true, 'already_confirmed', false, 'credits_added', v_order.courses_count, 'credits_remaining', v_balance);
+    jsonb_build_object('amount_fcfa', v_order.amount_fcfa, 'payment_provider', trim(p_payment_provider), 'direct_questions_offered', v_order.courses_count * 3));
+  RETURN jsonb_build_object('paid', true, 'already_confirmed', false, 'credits_added', v_order.courses_count, 'direct_questions_added', v_order.courses_count * 3, 'credits_remaining', v_balance, 'direct_questions_remaining', v_direct);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.confirm_course_purchase(uuid, text, text) FROM PUBLIC, anon, authenticated;
@@ -396,9 +397,9 @@ REVOKE ALL ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated
 CREATE INDEX IF NOT EXISTS results_user_created_idx ON public.results (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS course_ledger_session_created_idx ON public.course_ledger (session_id, created_at DESC);
 
--- Questions directes : le compteur de 5 questions est OFFERT avec chaque crédit
--- (1 crédit = 1 cours complet PDF/photo + 5 questions libres). Les questions
--- libres ne créent ni ne consomment jamais un crédit à elles seules.
+-- Questions directes : 3 questions libres OFFERTES par crédit, ADDITIONNEES
+-- au solde non utilise (1 credit = 1 cours complet + 3 questions ; 2 credits
+-- = 6 questions). Elles ne creent ni ne consomment jamais un credit seules.
 -- Les précisions sur une réponse déjà fournie (p_clarification = true) ne consomment rien.
 -- Le compte de test du propriétaire reste exempté, comme pour start_course.
 ALTER TABLE public.course_wallets
