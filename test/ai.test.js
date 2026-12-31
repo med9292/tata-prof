@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const aiHandler = require('../api/ai');
 
-const ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'GROQ_VISION_MODEL', 'GROQ_REASONING_EFFORT', 'GROQ_SEARCH_MODEL'];
+const ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'GROQ_VISION_MODEL', 'GROQ_REASONING_EFFORT', 'GROQ_SEARCH_MODEL', 'GEMINI_API_KEY', 'GEMINI_MODEL'];
 const originalEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
 const originalFetch = global.fetch;
 
@@ -25,6 +25,9 @@ function setupEnv() {
   process.env.GROQ_MODEL = 'openai/gpt-oss-120b';
   process.env.GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
   process.env.GROQ_REASONING_EFFORT = 'medium';
+  process.env.GROQ_SEARCH_MODEL = 'openai/gpt-oss-120b';
+  process.env.GEMINI_API_KEY = 'gemini-test-secret';
+  process.env.GEMINI_MODEL = 'gemini-2.5-flash';
 }
 function appRequest(body) {
   return { method: 'POST', headers: { authorization: 'Bearer student-session' }, body };
@@ -105,9 +108,10 @@ test('envoie une image au modèle vision sans exposer la clé dans la réponse',
   assert.equal(JSON.stringify(res.body).includes('groq-test-secret'), false);
 });
 
-test('n’use pas le quota si la clé Groq n’est pas configurée', async () => {
+test('n’use pas le quota si aucune clé fournisseur IA n’est configurée', async () => {
   setupEnv();
   delete process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEY;
   let quotaCalls = 0;
   global.fetch = async url => {
     const target = String(url);
@@ -118,8 +122,71 @@ test('n’use pas le quota si la clé Groq n’est pas configurée', async () =>
   const res = result();
   await aiHandler(appRequest({ action: 'topic', topic: 'algèbre' }), res);
   assert.equal(res.statusCode, 503);
-  assert.deepEqual(res.body, { error: 'groq_not_configured' });
+  assert.deepEqual(res.body, { error: 'ai_not_configured' });
   assert.equal(quotaCalls, 0);
+});
+
+test('rebascule de Groq limité vers Gemini pour la recherche Web et le mini-cours structuré', async () => {
+  setupEnv(); const geminiRequests = []; let groqCalls = 0;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith('https://api.groq.com/')) { groqCalls++; return response(429, {}); }
+    if (target.startsWith('https://generativelanguage.googleapis.com/')) {
+      const payload = JSON.parse(options.body); geminiRequests.push({ url: target, headers: options.headers, payload });
+      if (payload.tools) return response(200, { candidates: [{ content: { parts: [{ text: 'La photosynthèse convertit la lumière en énergie chimique.' }] }, groundingMetadata: { groundingChunks: [{ web: { title: 'Université Exemple', uri: 'https://example.edu/photosynthesis' } }] } }] });
+      const generated = { lesson: 'La photosynthèse transforme la lumière en énergie chimique.', questions: Array.from({ length: 10 }, (_, index) => ({ q: `Question ${index + 1}`, a: 'Réponse attendue', source: '' })) };
+      return response(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(generated) }] } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'topic', topic: 'la photosynthèse', profile: { display_name: 'Abdou', language: 'Français', class_name: 'Terminale', track: 'Série S' } }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.provider, 'Gemini');
+  assert.equal(res.body.searchProvider, 'Gemini');
+  assert.equal(groqCalls, 1);
+  assert.equal(geminiRequests.length, 2);
+  assert.deepEqual(geminiRequests[0].payload.tools, [{ googleSearch: {} }]);
+  assert.equal(geminiRequests[1].payload.generationConfig.responseMimeType, 'application/json');
+  assert.equal(JSON.parse(res.body.text).questions.length, 10);
+  assert.match(geminiRequests[1].payload.contents[0].parts[0].text, /https:\/\/example\.edu\/photosynthesis/);
+  assert.equal(geminiRequests[0].headers['x-goog-api-key'], 'gemini-test-secret');
+});
+
+test('rebascule de la lecture photo Groq limitée vers la vision Gemini', async () => {
+  setupEnv(); let geminiPayload;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith('https://api.groq.com/')) return response(429, {});
+    if (target.startsWith('https://generativelanguage.googleapis.com/')) {
+      geminiPayload = JSON.parse(options.body);
+      return response(200, { candidates: [{ content: { parts: [{ text: '[Page 2] Équation lisible.' }] } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'transcribe', image: 'aGVsbG8=', page: 2 }), res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.text, '[Page 2] Équation lisible.');
+  assert.equal(res.body.provider, 'Gemini');
+  assert.equal(geminiPayload.contents[0].parts.find(part => part.inlineData)?.inlineData.data, 'aGVsbG8=');
+  assert.equal(geminiPayload.contents[0].parts.find(part => part.inlineData)?.inlineData.mimeType, 'image/jpeg');
+});
+
+test('renvoie une erreur contrôlée si Groq et Gemini échouent pendant la recherche', async () => {
+  setupEnv();
+  global.fetch = async url => {
+    const target = String(url);
+    if (target.startsWith('https://api.groq.com/')) return response(429, {});
+    if (target.startsWith('https://generativelanguage.googleapis.com/')) return response(503, {});
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await assert.doesNotReject(aiHandler(appRequest({ action: 'topic', topic: 'algèbre' }), res));
+  assert.equal(res.statusCode, 502);
+  assert.deepEqual(res.body, { error: 'ai_providers_failed' });
 });
 
 test('refuse les requêtes sans session Supabase valide', async () => {

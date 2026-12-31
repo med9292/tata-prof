@@ -1,10 +1,10 @@
-# Tata Prof (Vercel + Supabase + Groq)
+# Tata Prof (Vercel + Supabase + Groq/Gemini)
 
 ## Services utilisés
 
-1. **Groq — mini-cours, quiz, corrections, lecture des photos/pages scannées et recherche Web des thèmes** : `api/ai.js` appelle Chat Completions côté serveur. Qwen 3.8 Vision lit les images; GPT-OSS 120B utilise la recherche intégrée du navigateur pour les thèmes, puis produit le quiz structuré lors d’un second appel. La clé n’est jamais envoyée au navigateur.
+1. **Groq principal, Gemini secours — mini-cours, quiz, corrections, lecture des photos/pages scannées et thèmes** : `api/ai.js` essaie Groq en premier et passe à Gemini si Groq est indisponible, limité ou renvoie une réponse inutilisable. Gemini peut aussi lire les images et utiliser Google Search grounding avec citations quand la recherche Groq échoue. Les sorties JSON sont validées côté serveur, notamment le quiz de 10 questions. Les clés ne sont jamais envoyées au navigateur.
 2. **Supabase — comptes, quota, séances, résultats, profils et crédits** : `supabase.sql` contient le schéma complet; les migrations versionnées dans `supabase/migrations/` sont la source de suivi des changements appliqués.
-3. **Deepgram — dictée de l’élève et voix de Tata Prof** : la route `api/deepgram-transcribe.js` utilise Nova-3 avec détection automatique de langue; `api/deepgram-speak.js` utilise Flux Yasmine (`flux-yasmine-fr`) en français et Flux Hannah en anglais. La dictée est proposée pendant le quiz; l’élève peut relire sa transcription avant de l’envoyer.
+3. **Deepgram — uniquement les fonctions audio** : `api/deepgram-transcribe.js` utilise Nova-3 avec détection automatique de langue; `api/deepgram-speak.js` utilise Flux Yasmine (`flux-yasmine-fr`) en français et Flux Hannah en anglais. La dictée est proposée pendant le quiz; l’élève peut relire sa transcription avant de l’envoyer. Deepgram ne remplace pas Groq/Gemini pour le raisonnement, les photos ou les cours.
 4. L’URL et la clé publique Supabase du navigateur restent dans `config.js`; ne jamais y mettre une clé secrète Supabase, Groq ou Deepgram.
 
 ## Variables serveur à configurer dans Vercel
@@ -14,10 +14,12 @@
 - `GROQ_VISION_MODEL` : facultatif; par défaut `qwen/qwen3.8-27b` pour les photos et les pages scannées. Vérifier l’accès à ce modèle avant utilisation; la documentation Groq peut le signaler en aperçu.
 - `GROQ_REASONING_EFFORT` : facultatif (`low`, `medium` ou `high`); par défaut `medium`.
 - `GROQ_SEARCH_MODEL` : facultatif; par défaut `openai/gpt-oss-120b`, qui prend en charge l’outil `browser_search`.
+- `GEMINI_API_KEY` : clé secrète Gemini côté serveur, nécessaire au secours lorsque Groq échoue.
+- `GEMINI_MODEL` : facultatif; par défaut `gemini-2.5-flash`.
 - `DEEPGRAM_API_KEY` : clé secrète Deepgram utilisée uniquement par les fonctions Vercel serveur.
 - `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY` : paramètres serveur existants.
 
-Ne jamais ajouter de valeur de clé dans Git, dans `config.js`, dans le navigateur ou dans un fichier de documentation. Après configuration de la clé Groq, vérifier une réponse texte, une génération de quiz et une analyse d’image dans un déploiement Preview avant publication.
+Ne jamais ajouter de valeur de clé dans Git, dans `config.js`, dans le navigateur ou dans un fichier de documentation. Avant publication en Production, configurer une clé Groq renouvelée/valide et `DEEPGRAM_API_KEY` pour Production; ne pas promouvoir une clé Groq temporaire. Vérifier sur Preview les réponses texte, les quiz, la recherche avec citations, la lecture d’image, la dictée et la voix, puis contrôler les mêmes fonctions sur l’URL Production après déploiement. Si Groq échoue, Gemini doit rester opérationnel; si Deepgram manque, l’audio n’est pas entièrement configuré.
 
 ## État de la feuille de route
 

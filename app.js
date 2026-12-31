@@ -31,6 +31,8 @@ function fail(error) {
   const code = error?.code;
   if (code === 'quota') return say('Tu as atteint la limite quotidienne de révisions. Réessaie demain.');
   if (code === 'auth') return say('Ta session a expiré. Reconnecte-toi.');
+  if (code === 'ai_not_configured') return say('Aucun fournisseur IA n’est configuré sur le serveur. Préviens l’équipe Tata Prof.');
+  if (code === 'ai_providers_failed') return say('Groq ne répond pas et Gemini n’a pas pu prendre le relais. Réessaie dans quelques instants.');
   if (code === 'groq_not_configured') return say('Le service Groq n’est pas encore configuré côté serveur.');
   if (code === 'groq_credentials') return say('La configuration Groq est refusée. Vérifie la clé API côté serveur.');
   if (code === 'groq_rate_limit') return say('Groq est temporairement limité. Réessaie dans quelques instants.');
