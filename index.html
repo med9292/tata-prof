@@ -121,7 +121,29 @@
   <section id="profile" class="view panel" hidden>
     <p class="eyebrow">Un espace à ton image</p>
     <h1>Mon profil</h1>
-    <p class="view-intro">Ces préférences personnalisent tes explications. Elles sont enregistrées sur cet appareil pour ce compte.</p>
+    <p class="view-intro">Tes préférences sont synchronisées avec ton compte pour les retrouver sur tes appareils.</p>
+    <section class="wallet-card" aria-labelledby="walletTitle">
+      <div class="wallet-heading">
+        <div><p class="eyebrow">Tes crédits</p><h2 id="walletTitle">Cours disponibles</h2></div>
+        <strong id="creditBalance" class="wallet-balance" aria-live="polite">—</strong>
+      </div>
+      <p id="freeTrialStatus" class="wallet-note" aria-live="polite">Chargement de ton expérience gratuite…</p>
+      <small id="walletStatus" class="wallet-status" role="status" aria-live="polite"></small>
+      <p class="unit-price">Prix fixe : <strong>300 FCFA par cours</strong></p>
+      <label for="courseQuantity">Nombre de cours à acheter (1 à 100)</label>
+      <input id="courseQuantity" type="number" min="1" max="100" step="1" value="1" inputmode="numeric">
+      <p id="orderTotal" class="order-total" aria-live="polite">Montant total : 300 FCFA</p>
+      <button id="prepareOrder" type="button">Préparer ma commande</button>
+      <small id="orderStatus" class="wallet-status" role="status" aria-live="polite"></small>
+      <div class="history-section">
+        <h2>Historique des achats</h2>
+        <div id="purchaseHistory" class="data-list" aria-live="polite"></div>
+      </div>
+      <div class="history-section">
+        <h2>Historique des cours utilisés</h2>
+        <div id="creditHistory" class="data-list" aria-live="polite"></div>
+      </div>
+    </section>
     <form id="profileForm" class="profile-form">
       <label for="profileName">Nom ou pseudonyme</label>
       <input id="profileName" type="text" maxlength="80" autocomplete="nickname" placeholder="Comment t’appeler ?">

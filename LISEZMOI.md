@@ -3,7 +3,7 @@
 ## Services utilisés
 
 1. **Groq — réponses textuelles, mini-cours, quiz, corrections et OCR photo** : la fonction `api/ai.js` appelle l’API Chat Completions depuis le serveur. La clé n’est jamais envoyée au navigateur.
-2. **Supabase — comptes, quota, séances, résultats et mémoire** : les tables et protections RLS existantes sont décrites dans `supabase.sql`. Le projet Supabase utilisé par `config.js` doit être actif et accessible.
+2. **Supabase — comptes, quota, séances, résultats, profils et crédits** : `supabase.sql` contient le schéma complet; les migrations versionnées dans `supabase/migrations/` sont la source de suivi des changements appliqués.
 3. **Gemini Live — microphone et conversation audio en temps réel** : `api/live-token.js` conserve le flux vocal actuel et émet un jeton temporaire. Il utilise toujours `GEMINI_API_KEY`; cette partie n’est pas encore remplacée par Groq.
 4. L’URL et la clé publique Supabase du navigateur restent dans `config.js`; ne jamais y mettre une clé secrète Supabase ou Groq.
 
@@ -20,9 +20,9 @@ Ne jamais ajouter de valeur de clé dans Git, dans `config.js`, dans le navigate
 
 ## État de la feuille de route
 
-L’accueil a été réorganisé en modes PDF, photo et thème, avec une navigation mobile pour Accueil, Mes cours, Progression et Profil. Les listes Mes cours/Progression lisent les tables Supabase existantes. Les préférences du profil sont pour l’instant stockées localement et séparément par identifiant de compte sur l’appareil; elles ne sont pas encore synchronisées entre appareils. Les états vocaux affichés reflètent la connexion réelle au WebSocket.
+L’accueil propose les modes PDF, photo et thème, avec une navigation mobile pour Accueil, Mes cours, Progression et Profil. Le profil et les préférences sont synchronisés avec Supabase; le Profil affiche l’essai gratuit, le solde, le prix fixe de 300 FCFA, les achats et les mouvements de crédits. Le démarrage des cours appelle `start_course` avec une clé idempotente, et la progression sauvegarde l’étape, les réponses, le score et les notions à revoir.
 
-La base Supabase associée au dépôt n’étant pas visible/active depuis le compte connecté, aucune migration de profil ou de reprise détaillée de séance n’a été appliquée. Le flux vocal temps réel reste Gemini Live jusqu’à une phase dédiée.
+Les migrations `20261231140452_profiles_credits_and_results` et `20261231140743_add_results_and_ledger_indexes` sont appliquées sur le projet Supabase `nxqswbolglqqqyhqmgjw`. Les commandes d’achat restent en attente : aucun prestataire de paiement n’a été choisi et les crédits ne sont jamais ajoutés sans confirmation serveur vérifiée. Les diagnostics signalent encore la protection des mots de passe compromis désactivée; `create_course_order` et `start_course` sont des RPC `SECURITY DEFINER` intentionnelles, limitées à l’utilisateur authentifié et à ses propres lignes. Les tests unitaires locaux passent, mais un test fonctionnel avec un compte élève authentifié reste à faire. Le flux vocal temps réel reste Gemini Live, pas Deepgram.
 
 ## Modèles Groq et documentation
 

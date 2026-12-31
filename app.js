@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 let files = [], course = '', qs = [], i = 0, tries = 0, points = 0, weak = [], voice = true, level = '', sessionId = null, signedInUser = null, sessionMode = 'topic';
 const PAGE_VIEWS = ['home', 'courses', 'progress', 'profile'];
 const courseCache = new Map();
+let accountWallet = null, pendingStart = null, pendingOrderKey = null, sessionProfileSnapshot = {};
 
 function mood(value) { $('app').className = value; }
 function setVoiceStatus(text, state = 'disconnected') {
@@ -71,10 +72,7 @@ const parse = text => {
   return JSON.parse(text.slice(start, end + 1));
 };
 function profileStorageKey(userId = signedInUser?.id) { return userId ? `tata-prof-profile:${userId}` : ''; }
-function loadProfile(userId) {
-  let profile = {};
-  try { profile = JSON.parse(localStorage.getItem(profileStorageKey(userId)) || '{}'); }
-  catch (error) { console.warn('profile_storage_unavailable', String(error?.message || error)); }
+function applyProfile(profile = {}) {
   $('profileName').value = profile.display_name || '';
   $('profileLanguage').value = profile.language || 'Français';
   $('profileCountry').value = profile.country || 'Sénégal';
@@ -84,20 +82,133 @@ function loadProfile(userId) {
   $('level').value = profile.level || 'Lycée';
   $('welcomeTitle').textContent = profile.display_name ? `Bonjour ${profile.display_name}, prête pour ta séance ?` : 'Prête pour ta séance de révision ?';
 }
-$('profileForm').addEventListener('submit', event => {
-  event.preventDefault();
-  const key = profileStorageKey();
-  if (!key) return;
-  try {
-    localStorage.setItem(key, JSON.stringify(currentProfile()));
-    $('level').value = $('profileLevel').value;
-    $('welcomeTitle').textContent = $('profileName').value.trim() ? `Bonjour ${$('profileName').value.trim()}, prête pour ta séance ?` : 'Prête pour ta séance de révision ?';
-    $('profileStatus').textContent = 'Préférences enregistrées sur cet appareil.';
-  } catch (error) {
-    $('profileStatus').textContent = 'Impossible d’enregistrer les préférences sur cet appareil.';
+async function loadProfile(userId) {
+  let profile = {};
+  try { profile = JSON.parse(localStorage.getItem(profileStorageKey(userId)) || '{}'); }
+  catch (error) { console.warn('profile_storage_unavailable', String(error?.message || error)); }
+  applyProfile(profile);
+  const { data, error } = await db.from('profiles').select('display_name,language,country,curriculum,level,class_name,track,voice_preferences').eq('user_id', userId).maybeSingle();
+  if (error || !data) return;
+  profile = { ...profile, ...data };
+  applyProfile(profile);
+  try { localStorage.setItem(profileStorageKey(userId), JSON.stringify(profile)); }
+  catch (storageError) { console.warn('profile_cache_unavailable', String(storageError?.message || storageError)); }
+}
+function formatMoney(value) { return `${new Intl.NumberFormat('fr-FR').format(Number(value) || 0)} FCFA`; }
+function formatDate(value) {
+  try { return value ? new Date(value).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : 'Date inconnue'; }
+  catch { return 'Date inconnue'; }
+}
+function renderWallet(wallet) {
+  accountWallet = wallet;
+  $('creditBalance').textContent = wallet ? String(wallet.credits_balance ?? 0) : '—';
+  $('freeTrialStatus').textContent = wallet?.free_experience_used ? 'Ton expérience gratuite a déjà été utilisée.' : 'Ta première séance complète est offerte.';
+}
+function renderHistory(container, rows, emptyText, titleFor, detailFor) {
+  container.replaceChildren();
+  if (!rows?.length) {
+    const empty = document.createElement('p'); empty.className = 'empty-state'; empty.textContent = emptyText; container.append(empty); return;
   }
+  rows.forEach(row => {
+    const card = document.createElement('article'); card.className = 'data-card';
+    const title = document.createElement('h3'); title.textContent = titleFor(row);
+    const detail = document.createElement('p'); detail.textContent = detailFor(row);
+    const date = document.createElement('p'); date.textContent = formatDate(row.created_at);
+    card.append(title, detail, date); container.append(card);
+  });
+}
+async function loadAccountData() {
+  if (!signedInUser) return;
+  const [walletResult, ordersResult, ledgerResult] = await Promise.all([
+    db.from('course_wallets').select('credits_balance,free_experience_used,updated_at').maybeSingle(),
+    db.from('course_orders').select('id,courses_count,amount_fcfa,status,created_at,paid_at').order('created_at', { ascending: false }).limit(20),
+    db.from('course_ledger').select('delta,entry_type,created_at,metadata').order('created_at', { ascending: false }).limit(30)
+  ]);
+  if (walletResult.error) $('walletStatus').textContent = 'Impossible de charger le solde pour le moment.';
+  else { renderWallet(walletResult.data || { credits_balance: 0, free_experience_used: false }); $('walletStatus').textContent = ''; }
+  const orderStates = { pending: 'En attente de paiement', paid: 'Paiement confirmé', failed: 'Échec du paiement', cancelled: 'Commande annulée', refunded: 'Remboursée' };
+  renderHistory($('purchaseHistory'), ordersResult.error ? [] : ordersResult.data, ordersResult.error ? 'Impossible de charger les achats pour le moment.' : 'Aucun achat pour le moment.', row => `${row.courses_count} cours · ${formatMoney(row.amount_fcfa)}`, row => orderStates[row.status] || row.status);
+  const ledgerLabels = { free_experience: 'Première expérience gratuite', course_consumption: 'Cours lancé', purchase: 'Crédits achetés', refund: 'Remboursement', adjustment: 'Ajustement du solde' };
+  renderHistory($('creditHistory'), ledgerResult.error ? [] : ledgerResult.data, ledgerResult.error ? 'Impossible de charger l’historique pour le moment.' : 'Aucun mouvement de crédits pour le moment.', row => ledgerLabels[row.entry_type] || 'Mouvement de crédits', row => row.delta > 0 ? `+${row.delta} crédit(s)` : row.delta < 0 ? `${row.delta} crédit` : '0 crédit · séance gratuite');
+}
+function updateOrderTotal() {
+  const quantity = Number($('courseQuantity').value);
+  $('orderTotal').textContent = Number.isInteger(quantity) && quantity >= 1 && quantity <= 100 ? `Montant total : ${formatMoney(quantity * 300)}` : 'Choisis une quantité entre 1 et 100.';
+}
+function makeIdempotencyKey(prefix) { return `${prefix}:${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`; }
+async function prepareCourseOrder() {
+  const quantity = Number($('courseQuantity').value);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) { $('orderStatus').textContent = 'Choisis une quantité valide, entre 1 et 100 cours.'; return; }
+  $('prepareOrder').disabled = true;
+  try {
+    pendingOrderKey ||= makeIdempotencyKey('order');
+    const { data, error } = await db.rpc('create_course_order', { p_courses_count: quantity, p_idempotency_key: pendingOrderKey });
+    if (error) throw error;
+    $('orderStatus').textContent = `Commande de ${data.courses_count} cours créée pour ${formatMoney(data.amount_fcfa)}. Paiement non configuré : aucun crédit ne sera ajouté avant une confirmation vérifiée.`;
+    await loadAccountData();
+  } catch (error) {
+    $('orderStatus').textContent = 'Impossible de préparer la commande. Réessaie avec une connexion stable.';
+    console.error('course_order_failed', String(error?.message || error));
+  } finally { $('prepareOrder').disabled = false; }
+}
+function showInsufficientCredits() {
+  $('orderStatus').textContent = 'Ton expérience gratuite est utilisée et ton solde est à zéro. Prépare une commande; les crédits ne seront ajoutés qu’après confirmation du paiement.';
+  showView('profile');
+  say('Tu as terminé ton expérience gratuite. Consulte ton solde et prépare une commande pour continuer.');
+}
+async function startCourseAccess(id) {
+  const { data, error } = await db.rpc('start_course', { p_session_id: id, p_idempotency_key: `start:${id}` });
+  if (error) throw error;
+  if (!data?.allowed) {
+    if (data?.reason === 'insufficient_credits') { showInsufficientCredits(); return false; }
+    say('Cette séance ne peut pas démarrer. Recharge la page et réessaie.');
+    return false;
+  }
+  if (accountWallet) accountWallet = { ...accountWallet, credits_balance: data.credits_remaining };
+  await loadAccountData();
+  return true;
+}
+async function launchPendingStart() {
+  if (!pendingStart) return false;
+  const pending = pendingStart;
+  if (!await startCourseAccess(pending.id)) return false;
+  sessionId = pending.id; course = pending.course; qs = pending.questions; level = pending.level; sessionMode = pending.sessionMode;
+  sessionProfileSnapshot = pending.profile; i = pending.currentQuestion || 0; points = pending.scorePoints || 0; weak = [...(pending.weakTopics || [])];
+  const { error } = await db.from('study_sessions').update({ session_status: 'active', updated_at: new Date().toISOString() }).eq('id', sessionId);
+  if (error) console.warn('session_status_save_failed', error.message);
+  pendingStart = null; showView('quiz'); ask(); return true;
+}
+async function prepareAndStartSession({ title, level: courseLevel, course: courseText, questions, mode, profile }) {
+  const { data, error } = await db.from('study_sessions').insert({
+    title, level: courseLevel, course_text: courseText, session_mode: mode, profile_snapshot: profile,
+    question_count: questions.length, questions, current_question: 0, score_points: 0, weak_topics: [], session_status: 'preparing'
+  }).select('id').single();
+  if (error) throw error;
+  pendingStart = { id: data.id, title, level: courseLevel, course: courseText, questions, sessionMode: mode, profile, currentQuestion: 0, scorePoints: 0, weakTopics: [] };
+  sessionId = data.id;
+  return launchPendingStart();
+}
+$('profileForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!signedInUser) return;
+  const button = $('profileForm').querySelector('button[type="submit"]'); button.disabled = true;
+  const profile = currentProfile();
+  $('profileStatus').textContent = 'Enregistrement du profil…';
+  try {
+    try { localStorage.setItem(profileStorageKey(), JSON.stringify(profile)); }
+    catch (storageError) { console.warn('profile_cache_unavailable', String(storageError?.message || storageError)); }
+    const { error } = await db.from('profiles').upsert({ user_id: signedInUser.id, ...profile, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+    if (error) throw error;
+    applyProfile(profile); $('profileStatus').textContent = 'Profil synchronisé avec ton compte.';
+  } catch (error) {
+    $('profileStatus').textContent = 'Profil local enregistré, mais synchronisation impossible. Réessaie plus tard.';
+    console.error('profile_sync_failed', String(error?.message || error));
+  } finally { button.disabled = false; }
 });
 $('profileLevel').addEventListener('change', () => { $('level').value = $('profileLevel').value; });
+$('courseQuantity').addEventListener('input', () => { pendingOrderKey = null; updateOrderTotal(); });
+$('prepareOrder').addEventListener('click', prepareCourseOrder);
+updateOrderTotal();
 
 function setNavVisible(visible) { $('bottomNav').hidden = !visible; }
 function showView(view) {
@@ -111,12 +222,13 @@ function showView(view) {
   });
   if (target === 'courses') loadCourses();
   if (target === 'progress') loadProgress();
+  if (target === 'profile') loadAccountData();
 }
 document.querySelectorAll('.nav-item').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
 
 async function loadCourses() {
   const list = $('coursesList'); list.replaceChildren(); courseCache.clear();
-  const { data, error } = await db.from('study_sessions').select('id,title,level,created_at').order('created_at', { ascending: false }).limit(30);
+  const { data, error } = await db.from('study_sessions').select('id,title,level,created_at,session_status').order('created_at', { ascending: false }).limit(30);
   if (error) { list.innerHTML = '<p class="empty-state">Impossible de charger tes cours pour le moment.</p>'; return; }
   if (!data?.length) { list.innerHTML = '<p class="empty-state">Tes séances enregistrées apparaîtront ici après ta première révision.</p>'; return; }
   data.forEach(item => {
@@ -124,21 +236,28 @@ async function loadCourses() {
     const card = document.createElement('article'); card.className = 'data-card';
     const title = document.createElement('h3'); title.textContent = item.title || 'Révision';
     const meta = document.createElement('p'); meta.textContent = `${item.level || 'Niveau non précisé'} · ${item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : 'Date inconnue'}`;
-    const action = document.createElement('button'); action.type = 'button'; action.className = 'list-action'; action.textContent = 'Recommencer le quiz';
+    const action = document.createElement('button'); action.type = 'button'; action.className = 'list-action'; action.textContent = item.session_status === 'active' || item.session_status === 'preparing' ? 'Reprendre la séance' : 'Recommencer le quiz';
     action.addEventListener('click', () => restartCourse(item.id));
     card.append(title, meta, action); list.append(card);
   });
 }
 async function restartCourse(id) {
-  const { data: item, error } = await db.from('study_sessions').select('id,title,level,course_text').eq('id', id).single();
+  const { data: item, error } = await db.from('study_sessions').select('id,title,level,course_text,session_mode,profile_snapshot,question_count,questions,current_question,score_points,weak_topics,session_status').eq('id', id).single();
   if (error || !item?.course_text) return say('Ce cours ne contient pas encore de texte à réviser.');
   $('coursesList').setAttribute('aria-busy', 'true');
   try {
-    sessionId = item.id; course = item.course_text; sessionMode = 'document'; level = $('profileLevel').value || item.level || 'Lycée';
-    say('Je prépare un nouveau quiz à partir de ton cours.');
-    qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: $('n').value, profile: { ...currentProfile(), level } }));
-    if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
-    i = 0; points = 0; weak = []; showView('quiz'); ask();
+    const storedQuestions = Array.isArray(item.questions) ? item.questions : [];
+    const restoredMode = item.session_mode || 'document', restoredProfile = item.profile_snapshot || currentProfile();
+    const restoredLevel = item.level || restoredProfile.level || 'Lycée';
+    if (['active','preparing'].includes(item.session_status) && storedQuestions.length) {
+      pendingStart = { id: item.id, title: item.title, level: restoredLevel, course: item.course_text, questions: storedQuestions, sessionMode: restoredMode, profile: restoredProfile, currentQuestion: Math.min(Number(item.current_question) || 0, storedQuestions.length - 1), scorePoints: Number(item.score_points) || 0, weakTopics: item.weak_topics || [] };
+      await launchPendingStart();
+    } else {
+      say('Je prépare un nouveau quiz à partir de ton cours.');
+      const questions = storedQuestions.length ? storedQuestions : parse(await ai({ action: 'questions', mode: restoredMode, course: item.course_text, level: restoredLevel, n: item.question_count || $('n').value, profile: restoredProfile }));
+      if (!Array.isArray(questions) || !questions.length) throw new Error('empty_questions');
+      await prepareAndStartSession({ title: item.title || 'Révision', level: restoredLevel, course: item.course_text, questions, mode: restoredMode, profile: restoredProfile });
+    }
   } catch (error) { fail(error); }
   finally { $('coursesList').removeAttribute('aria-busy'); }
 }
@@ -324,15 +443,19 @@ $('out').onclick = async () => { voiceAgent.stopListening(); voiceAgent.clearAud
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
 db.auth.onAuthStateChange((event, session) => {
+  const previousUserId = signedInUser?.id;
   const on = !!session; signedInUser = session?.user || null;
-  $('login').hidden = on; $('out').hidden = !on; setNavVisible(on);
+  $('login').hidden = !on; $('out').hidden = !on; setNavVisible(on);
   if (!on) {
     $('quiz').hidden = $('end').hidden = $('home').hidden = $('courses').hidden = $('progress').hidden = $('profile').hidden = true;
+    accountWallet = null; pendingStart = null; $('creditBalance').textContent = '—';
     voiceAgent.stopListening(); setVoiceStatus('Voix non connectée', 'disconnected');
     return;
   }
   if ($('quiz').hidden && $('end').hidden) showView('home');
-  loadProfile(session.user.id);
+  if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || previousUserId !== session.user.id) {
+    setTimeout(() => loadProfile(session.user.id).then(loadAccountData).catch(error => console.warn('profile_load_failed', String(error?.message || error))), 0);
+  }
   if (event === 'SIGNED_IN') setTimeout(() => say('Bonjour ! Prête pour ta séance de révision ?'), 0);
 });
 
@@ -390,7 +513,7 @@ async function readCourse() {
   }
   for (let index = 0; index < images.length; index++) {
     const image = images[index];
-    const transcribed = await ai({ action: 'transcribe', mode: 'photo', image: await toJpeg(image.file), page: image.page, profile: { ...currentProfile(), level } });
+    const transcribed = await ai({ action: 'transcribe', mode: 'photo', image: await toJpeg(image.file), page: image.page, profile: sessionProfileSnapshot });
     text += `[${image.label}]\n${transcribed}\n\n`;
   }
   return text.slice(0, 60000);
@@ -398,14 +521,22 @@ async function readCourse() {
 
 $('go').onclick = async () => {
   if (voice) voiceAgent.unlockAudio();
+  if (pendingStart) {
+    $('go').disabled = true;
+    try { await launchPendingStart(); } catch (error) { fail(error); }
+    finally { $('go').disabled = false; }
+    return;
+  }
   const topic = $('topic').value.trim(), topicOnly = !files.length;
   if (topicOnly && !topic) return;
-  $('go').disabled = true; level = $('level').value; sessionMode = topicOnly ? 'topic' : 'document';
-  const sessionProfile = { ...currentProfile(), level };
+  if (accountWallet && accountWallet.free_experience_used && Number(accountWallet.credits_balance) <= 0) return showInsufficientCredits();
+  $('go').disabled = true; level = $('level').value;
+  sessionMode = topicOnly ? 'topic' : files.some(file => file.type.startsWith('image/')) && !files.some(file => file.type === 'application/pdf') ? 'photo' : 'document';
+  sessionProfileSnapshot = { ...currentProfile(), level };
   try {
     if (topicOnly) {
       showView('home'); say(`Je te prépare un mini-cours sur ${topic}.`);
-      const generated = parse(await ai({ action: 'topic', mode: 'topic', topic, level, n: $('n').value, profile: sessionProfile }));
+      const generated = parse(await ai({ action: 'topic', mode: 'topic', topic, level, n: $('n').value, profile: sessionProfileSnapshot }));
       if (!generated?.lesson || !Array.isArray(generated.questions) || !generated.questions.length) throw new Error('topic_response');
       course = generated.lesson; qs = generated.questions;
       $('lessonTitle').textContent = `Mini-cours : ${topic}`; $('lessonText').textContent = course; $('lessonPanel').open = true; $('lessonPanel').hidden = false;
@@ -413,42 +544,51 @@ $('go').onclick = async () => {
       $('lessonPanel').hidden = true; $('lessonPanel').open = false;
       say('Je lis ton cours. Je n’utiliserai que les éléments visibles ou lisibles.');
       course = await readCourse(); if (!course.trim()) throw new Error('empty_course');
+      qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: $('n').value, profile: sessionProfileSnapshot }));
     }
     const title = (topic || files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
-    const created = await db.from('study_sessions').insert({ title, level, course_text: course }).select('id').single();
-    if (created.error) throw created.error;
-    sessionId = created.data.id;
-    if (!topicOnly) qs = parse(await ai({ action: 'questions', mode: 'document', course, level, n: $('n').value, profile: sessionProfile }));
     if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
-    i = 0; points = 0; weak = []; showView('quiz'); ask();
-  } catch (error) { fail(error); $('go').disabled = false; }
+    await prepareAndStartSession({ title, level, course, questions: qs, mode: sessionMode, profile: sessionProfileSnapshot });
+  } catch (error) { fail(error); }
+  finally { $('go').disabled = false; }
 };
 function lock(locked) { $('send').disabled = $('idk').disabled = locked; }
 function ask() {
-  tries = 0; lock(false); $('send').hidden = $('idk').hidden = $('ans').hidden = false; $('next').hidden = true; $('ans').value = '';
+  tries = Number(qs[i]?.tries) || 0; lock(false); $('send').hidden = $('idk').hidden = $('ans').hidden = false; $('next').hidden = true; $('ans').value = '';
   $('quizCounter').textContent = `Question ${i + 1} sur ${qs.length}`;
   $('questionText').textContent = qs[i].q;
   const source = String(qs[i].source || '').trim(); $('questionSource').textContent = source ? `Référence : ${source}` : ''; $('questionSource').hidden = !source;
   say(qs[i].q);
 }
+async function saveSessionProgress(status = 'active') {
+  if (!sessionId) return;
+  const { error } = await db.from('study_sessions').update({
+    questions: qs, current_question: status === 'completed' ? qs.length : i,
+    score_points: points, weak_topics: weak, session_status: status, updated_at: new Date().toISOString()
+  }).eq('id', sessionId);
+  if (error) console.warn('session_progress_save_failed', error.message);
+}
 async function grade(answer) {
   lock(true); const question = qs[i]; say('Hmm… je vérifie ta réponse avec le cours.');
   try {
-    const result = parse(await ai({ action: 'grade', mode: sessionMode, course, level, q: question.q, a: question.a, source: question.source || '', answer, last: tries > 0, profile: { ...currentProfile(), level } }));
+    const result = parse(await ai({ action: 'grade', mode: sessionMode, course, level, q: question.q, a: question.a, source: question.source || '', answer, last: tries > 0, profile: sessionProfileSnapshot }));
     const correct = result.correct === true; say(String(result.message), correct ? 'happy' : 'angry');
     if (correct) points += tries ? 0.5 : 1; else tries++;
+    qs[i] = { ...question, last_answer: answer, correct, tries };
     if (correct || tries > 1) {
-      if (!correct || tries) weak.push(question.q);
+      if ((!correct || tries) && !weak.includes(question.q)) weak.push(question.q);
       $('send').hidden = $('idk').hidden = $('ans').hidden = true; $('next').hidden = false;
       $('next').textContent = i + 1 < qs.length ? 'Question suivante' : 'Voir mon résultat';
     } else { lock(false); $('idk').disabled = true; $('ans').value = ''; }
+    await saveSessionProgress();
   } catch (error) { fail(error); lock(false); }
 }
 $('send').onclick = () => { const answer = $('ans').value.trim(); if (answer) grade(answer); };
 $('idk').onclick = () => grade('Je ne sais pas');
-$('next').onclick = () => {
-  if (++i < qs.length) return ask();
+$('next').onclick = async () => {
+  if (++i < qs.length) { await saveSessionProgress(); return ask(); }
   const percent = Math.round(points / qs.length * 100);
+  await saveSessionProgress('completed');
   $('quiz').hidden = true; $('end').hidden = false; setNavVisible(false); $('quizCounter').textContent = 'Chapitre terminé';
   $('score').textContent = `${percent} %`;
   $('bilan').textContent = weak.length ? `À revoir : ${weak.join(' / ')}` : 'Aucune question à revoir.';
