@@ -275,3 +275,59 @@ test('une précision sur une réponse ne consomme pas de question du pack', asyn
   assert.equal(JSON.parse(res.body.text).kind, 'clarification');
   assert.deepEqual(rpcBody, { p_clarification: true });
 });
+
+test('fil verrouillé : une précision reste sur la dernière question, sans historique global', async () => {
+  setupEnv();
+  let sentBody;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes('/consume_direct_question')) return response(200, { allowed: true, kind: 'clarification', remaining: 3 });
+    if (target.startsWith('https://api.groq.com/')) {
+      sentBody = JSON.parse(options.body);
+      return response(200, { choices: [{ message: { content: JSON.stringify({ answer: 'Reprenons calmement les globules rouges et les globules blancs.', emotion: 'encouragement' }) } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({
+    action: 'direct',
+    question: 'Je ne comprends pas.',
+    clarification: true,
+    last_turn: {
+      question: 'Quelle est la différence entre les globules rouges et les globules blancs ?',
+      answer: 'Les globules rouges transportent le dioxygène. Les globules blancs défendent le corps.'
+    },
+    profile: { display_name: 'Mohamed', language: 'Français' }
+  }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body.text).kind, 'clarification');
+  const prompt = sentBody.messages[1].content;
+  // Le prompt verrouille le fil sur le dernier tour…
+  assert.match(prompt, /FIL VERROUILLÉ/);
+  assert.match(prompt, /globules rouges et les globules blancs/);
+  assert.match(prompt, /INTERDIT de parler d'une autre question/);
+  // …et ne contient AUCUN historique global susceptible de ramener un ancien sujet.
+  assert.doesNotMatch(prompt, /HISTORIQUE PRIVÉ/);
+  assert.doesNotMatch(prompt, /photosynthèse/);
+});
+
+test('fil verrouillé : une nouvelle question indépendante ne reçoit aucun ancien sujet', async () => {
+  setupEnv();
+  let sentBody;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes('/consume_direct_question')) return response(200, { allowed: true, remaining: 3 });
+    if (target.startsWith('https://api.groq.com/')) {
+      sentBody = JSON.parse(options.body);
+      return response(200, { choices: [{ message: { content: JSON.stringify({ answer: 'La vitesse se calcule en divisant la distance par le temps.', emotion: 'neutre' }) } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'direct', question: 'Quelle est la formule de la vitesse ?', clarification: false, profile: { display_name: 'Mohamed', language: 'Français' } }), res);
+  assert.equal(res.statusCode, 200);
+  const prompt = sentBody.messages[1].content;
+  assert.doesNotMatch(prompt, /HISTORIQUE PRIVÉ/);
+  assert.doesNotMatch(prompt, /FIL VERROUILLÉ/);
+  assert.match(prompt, /traite uniquement cette question/);
+});

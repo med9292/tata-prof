@@ -1030,7 +1030,11 @@ async function askDirectQuestion(question, { clarification = false } = {}) {
   if (voice) voiceAgent.unlockAudio();
   $('directStatus').textContent = 'Tata Prof réfléchit à ta question…';
   try {
-    const result = parse(await ai({ action: 'direct', question: question.trim(), clarification, profile: currentProfile() }));
+    // Fil verrouillé : en précision, on transmet uniquement le DERNIER tour
+    // (question + réponse immédiatement précédentes). Aucune ancienne question
+    // n'est envoyée, donc Tata Prof ne peut pas repartir sur un ancien sujet.
+    const lastTurn = clarification && directTurns.length ? directTurns[directTurns.length - 1] : null;
+    const result = parse(await ai({ action: 'direct', question: question.trim(), clarification, last_turn: lastTurn ? { question: lastTurn.question, answer: lastTurn.answer } : null, profile: currentProfile() }));
     if (signedInUser?.id !== userId) return;
     if (!result || typeof result.answer !== 'string' || !result.answer.trim()) throw new Error('direct_response');
     const turn = { question: question.trim(), answer: result.answer, kind: result.kind === 'clarification' ? 'clarification' : 'question' };
