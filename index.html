@@ -122,8 +122,52 @@
   <section id="courses" class="view panel" hidden>
     <p class="eyebrow">Ta bibliothèque</p>
     <h1>Mes cours</h1>
-    <p class="view-intro">Retrouve tes séances enregistrées et relance une révision à partir de ton cours.</p>
+    <p class="view-intro">Retrouve tes séances enregistrées, relis les explications, réécoute Tata Prof et télécharge ta fiche de révision — même sans connexion.</p>
+    <div class="courses-toolbar">
+      <div class="courses-search">
+        <label class="sr-only" for="courseSearch">Rechercher un cours</label>
+        <input id="courseSearch" type="search" placeholder="Rechercher un cours, une matière…" aria-label="Rechercher un cours">
+      </div>
+      <div class="courses-filters">
+        <label for="courseSubjectFilter">Matière</label>
+        <select id="courseSubjectFilter" aria-label="Filtrer par matière"><option value="">Toutes les matières</option></select>
+        <label for="courseSort">Tri</label>
+        <select id="courseSort" aria-label="Trier les cours">
+          <option value="newest">Plus récents d’abord</option>
+          <option value="oldest">Plus anciens d’abord</option>
+          <option value="score">Meilleurs scores</option>
+        </select>
+      </div>
+    </div>
+    <p id="coursesOfflineNote" class="courses-offline-note" role="status" aria-live="polite"></p>
     <div id="coursesList" class="data-list" aria-live="polite"></div>
+    <article id="courseDetail" class="course-detail" hidden aria-live="polite">
+      <button id="courseDetailClose" type="button" class="sec">← Retour à la liste</button>
+      <h2 id="courseDetailTitle"></h2>
+      <p id="courseDetailMeta" class="course-detail-meta"></p>
+      <div class="course-detail-actions">
+        <button id="courseListen" type="button" class="mic-button mic-compact">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>
+          <span id="courseListenLabel">Réécouter l’explication</span>
+        </button>
+        <button id="courseDownloadPdf" type="button">Télécharger la fiche PDF</button>
+        <button id="courseRestart" type="button" class="sec">Recommencer le quiz</button>
+        <button id="courseDelete" type="button" class="danger-button">Supprimer ce cours</button>
+      </div>
+      <p id="courseDetailStatus" class="wallet-status" role="status" aria-live="polite"></p>
+      <section class="course-detail-block">
+        <h3>Synthèse des notions importantes</h3>
+        <div id="courseSummary"></div>
+      </section>
+      <section class="course-detail-block">
+        <h3>Explications du cours, dans l’ordre d’origine</h3>
+        <div id="courseBody"></div>
+      </section>
+      <section class="course-detail-block">
+        <h3>Questions, réponses attendues et corrections</h3>
+        <div id="courseQuestions"></div>
+      </section>
+    </article>
   </section>
 
   <section id="progress" class="view panel" hidden>
@@ -218,6 +262,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>

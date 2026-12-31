@@ -124,3 +124,29 @@ test('questions directes : carte avec micro, fil de réponse et suivi dans la m�
   assert.match(css, /\.question-input-row\{display:flex/);
   assert.match(css, /\.direct-thread\{display:grid/);
 });
+
+test('Mes cours professionnel : recherche, filtres, détail, PDF, suppression et hors-ligne', () => {
+  assert.match(html, /<input id="courseSearch"[^>]*placeholder="Rechercher un cours/);
+  assert.match(html, /<select id="courseSubjectFilter"/);
+  assert.match(html, /<select id="courseSort"/);
+  assert.match(html, /<article id="courseDetail"/);
+  assert.match(html, /id="courseSummary"/);
+  assert.match(html, /id="courseBody"/);
+  assert.match(html, /id="courseQuestions"/);
+  assert.match(html, /id="courseDownloadPdf"/);
+  assert.match(html, /id="courseListen"/);
+  assert.match(html, /id="courseDelete"/);
+  assert.match(html, /jspdf\.umd\.min\.js/);
+  assert.match(app, /tata-prof-courses:\$\{userId\}/);
+  assert.match(app, /readCachedCourses/);
+  assert.match(app, /myCoursesSource = myCourses\.length \? 'cache' : 'none'/);
+  assert.match(app, /filteredCourses/);
+  assert.match(app, /window\.jspdf\?\.jsPDF/);
+  assert.match(app, /doc\.save\(`tata-prof-/);
+  assert.match(app, /\.delete\(\)\.eq\('id', id\)\.eq\('user_id', userId\)/);
+  assert.match(app, /final_score = qs\.length/);
+  assert.match(app, /payload\.summary = courseSummaryText\(\)/);
+  assert.match(app, /Hors ligne : affichage de ta bibliothèque/);
+  assert.match(app, /La réécoute vocale nécessite une connexion/);
+  assert.doesNotMatch(app, /start_course[\s\S]{0,120}openCourse|openCourse[\s\S]{0,120}start_course/);
+});

@@ -447,3 +447,61 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.consume_direct_question(boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.consume_direct_question(boolean) TO authenticated;
+
+-- Mes cours : bibliothèque personnelle durable (migration mes_cours_library)
+-- Chaque séance PDF/photo est reliée à son propriétaire (user_id + RLS).
+-- La consultation/suppression ne consomme aucun crédit : start_course n'est
+-- appelé que pour démarrer une NOUVELLE séance de quiz.
+ALTER TABLE public.study_sessions
+  ADD COLUMN IF NOT EXISTS subject text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS summary text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS source_label text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS source_kind text NOT NULL DEFAULT '' CHECK (source_kind IN ('', 'pdf', 'photo', 'document', 'theme')),
+  ADD COLUMN IF NOT EXISTS final_score integer CHECK (final_score IS NULL OR final_score BETWEEN 0 AND 100);
+
+CREATE INDEX IF NOT EXISTS study_sessions_subject_idx ON public.study_sessions (user_id, subject, created_at DESC);
+
+DROP POLICY IF EXISTS "eleve supprime ses sessions" ON public.study_sessions;
+CREATE POLICY "eleve supprime ses sessions" ON public.study_sessions FOR DELETE TO authenticated USING ((SELECT auth.uid()) = user_id);
+
+CREATE OR REPLACE FUNCTION public.my_course_summary(p_session_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_session public.study_sessions%ROWTYPE;
+  v_questions jsonb;
+  v_weak text[];
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'authentication required' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO v_session FROM public.study_sessions WHERE id = p_session_id AND user_id = auth.uid();
+  IF NOT FOUND THEN RETURN jsonb_build_object('allowed', false, 'reason', 'not_found_or_forbidden'); END IF;
+  SELECT COALESCE(jsonb_agg(q ORDER BY ord), '[]'::jsonb) INTO v_questions
+  FROM jsonb_array_elements(COALESCE(v_session.questions, '[]'::jsonb)) WITH ORDINALITY AS t(q, ord);
+  v_weak := COALESCE(v_session.weak_topics, ARRAY[]::text[]);
+  RETURN jsonb_build_object(
+    'allowed', true,
+    'session_id', v_session.id,
+    'title', v_session.title,
+    'subject', v_session.subject,
+    'level', v_session.level,
+    'created_at', v_session.created_at,
+    'updated_at', v_session.updated_at,
+    'session_status', v_session.session_status,
+    'source_kind', v_session.source_kind,
+    'source_label', v_session.source_label,
+    'score_percent', v_session.final_score,
+    'validated', CASE WHEN v_session.final_score IS NULL THEN NULL ELSE v_session.final_score >= 70 END,
+    'question_count', COALESCE(v_session.question_count, 0),
+    'score_points', COALESCE(v_session.score_points, 0),
+    'weak_topics', to_jsonb(v_weak),
+    'summary', v_session.summary,
+    'course_text', v_session.course_text,
+    'questions', COALESCE(v_questions, '[]'::jsonb)
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION public.my_course_summary(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.my_course_summary(uuid) TO authenticated;

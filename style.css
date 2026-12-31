@@ -115,6 +115,34 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .data-card p{margin:4px 0;color:var(--muted);font-size:12px}
 .data-card .list-action{width:100%;min-height:38px;margin:10px 0 0;padding:8px 12px;border-radius:11px;text-align:center;font-size:13px}
 .empty-state{padding:22px 12px;color:var(--muted);text-align:center;border:1px dashed #d8cbb8;border-radius:16px}
+.courses-toolbar{display:grid;gap:10px;margin:14px 0 4px}
+.courses-search input{width:100%}
+.courses-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.courses-filters label{color:var(--burgundy);font-size:12px;font-weight:700}
+.courses-filters select{flex:1;min-width:140px;width:auto}
+.courses-offline-note{min-height:18px;margin:6px 0 0;color:var(--muted);font-size:12px}
+.course-card{display:grid;gap:6px;padding:15px;border:1px solid var(--line);border-radius:16px;background:#fffdf9;text-align:left}
+.course-card h3{margin:0;color:var(--burgundy);font-size:15px}
+.course-card-meta{margin:0;color:var(--muted);font-size:12px}
+.course-badges{display:flex;flex-wrap:wrap;gap:6px}
+.course-badge{padding:2px 9px;border-radius:999px;background:#f6ecd7;color:var(--burgundy);font-size:11px;font-weight:700}
+.course-badge.validated{background:#e3f0e8;color:var(--success)}
+.course-badge.improve{background:#f9e8e8;color:var(--danger)}
+.course-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.course-card-actions button{flex:1;min-width:130px}
+.course-detail{margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:20px;background:#fffdf9}
+.course-detail h2{margin:12px 0 4px;color:var(--burgundy)}
+.course-detail-meta{margin:0 0 12px;color:var(--muted);font-size:13px}
+.course-detail-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.course-detail-block{margin-top:18px}
+.course-detail-block h3{margin:0 0 8px;color:var(--burgundy);font-size:15px}
+.course-detail-block .pre-wrap{white-space:pre-line;line-height:1.65}
+.course-qa{padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#fffaf2;margin-bottom:10px}
+.course-qa .qa-q{margin:0 0 4px;font-weight:700;color:var(--burgundy)}
+.course-qa .qa-a,.course-qa .qa-src{margin:0 0 4px;line-height:1.55}
+.course-qa .qa-src{color:var(--gold);font-size:12px;font-weight:700}
+.danger-button{background:transparent;color:var(--danger);border:1px solid #e3b3b8}
+.danger-button:hover:not(:disabled){background:#fdf0f1;box-shadow:0 6px 18px #a62f3e26}
 .progress-summary{display:flex;align-items:center;gap:14px;margin-top:17px;padding:15px;border-radius:16px;background:#f8f0df}
 .progress-value{color:var(--burgundy);font-size:32px;font-weight:800;line-height:1}
 .progress-label{color:var(--muted);font-size:12px}

@@ -253,8 +253,11 @@ async function launchPendingStart() {
 }
 async function prepareAndStartSession({ title, level: courseLevel, course: courseText, questions, mode, profile, userId = signedInUser?.id }) {
   if (!userId || signedInUser?.id !== userId) return false;
+  const sourceKind = mode === 'photo' ? 'photo' : (files.some(f => f.type === 'application/pdf') ? 'pdf' : (mode === 'topic' ? 'theme' : 'document'));
+  const sourceLabel = files.length ? files.map(f => f.name || 'Document').join(', ').slice(0, 200) : '';
   const { data, error } = await db.from('study_sessions').insert({
     user_id: userId, title, level: courseLevel, course_text: courseText, session_mode: mode, profile_snapshot: profile,
+    subject: String(profile?.track || '').trim(), source_kind: sourceKind, source_label: sourceLabel,
     question_count: questions.length, questions, current_question: 0, score_points: 0, weak_topics: [], session_status: 'preparing'
   }).select('id').single();
   if (error) throw error;
@@ -311,30 +314,248 @@ function showView(view) {
 }
 document.querySelectorAll('.nav-item').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
 
+let myCourses = [], myCoursesSource = 'none', openCourseId = null;
+function coursesStorageKey(userId = signedInUser?.id) { return userId ? `tata-prof-courses:${userId}` : ''; }
+function readCachedCourses(userId = signedInUser?.id) {
+  try { const raw = localStorage.getItem(coursesStorageKey(userId)); const parsed = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed : []; }
+  catch (error) { console.warn('courses_cache_unavailable', String(error?.message || error)); return []; }
+}
+function cacheCourses(rows, userId = signedInUser?.id) {
+  if (!userId) return;
+  try { localStorage.setItem(coursesStorageKey(userId), JSON.stringify(rows)); } catch (error) { console.warn('courses_cache_unavailable', String(error?.message || error)); }
+}
+function subjectOf(item) {
+  const direct = String(item.subject || '').trim();
+  if (direct) return direct;
+  const snap = item.profile_snapshot || {};
+  return String(snap.track || snap.filiere || '').trim() || 'Matière non précisée';
+}
+function scoreOf(item) {
+  if (item.final_score !== null && item.final_score !== undefined) return Number(item.final_score);
+  const total = Number(item.question_count) || (Array.isArray(item.questions) ? item.questions.length : 0);
+  if (total > 0 && item.score_points !== null && item.score_points !== undefined) return Math.round(Number(item.score_points) / total * 100);
+  return null;
+}
+function isValidated(item) { const sc = scoreOf(item); return sc === null ? null : sc >= 70; }
+function filteredCourses() {
+  const query = String($('courseSearch')?.value || '').trim().toLowerCase();
+  const subject = $('courseSubjectFilter')?.value || '';
+  const sort = $('courseSort')?.value || 'newest';
+  let rows = myCourses.filter(item => {
+    const hay = `${item.title || ''} ${subjectOf(item)} ${item.level || ''} ${item.source_label || ''}`.toLowerCase();
+    return (!query || hay.includes(query)) && (!subject || subjectOf(item) === subject);
+  });
+  rows.sort((a, b) => {
+    if (sort === 'oldest') return new Date(a.created_at || 0) - new Date(b.created_at || 0);
+    if (sort === 'score') return (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1);
+    return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+  });
+  return rows;
+}
+function renderCourses() {
+  const list = $('coursesList'); if (!list) return;
+  list.replaceChildren();
+  const note = $('coursesOfflineNote');
+  if (note) note.textContent = myCoursesSource === 'cache' && !navigator.onLine ? 'Hors ligne : affichage de ta bibliothèque enregistrée sur cet appareil.' : (myCoursesSource === 'cache' ? 'Bibliothèque affichée depuis cet appareil (connexion indisponible).' : '');
+  const subjectFilter = $('courseSubjectFilter');
+  if (subjectFilter) {
+    const current = subjectFilter.value;
+    const subjects = [...new Set(myCourses.map(subjectOf))].sort((a, b) => a.localeCompare(b, 'fr'));
+    subjectFilter.replaceChildren();
+    const all = document.createElement('option'); all.value = ''; all.textContent = 'Toutes les matières'; subjectFilter.append(all);
+    subjects.forEach(sub => { const opt = document.createElement('option'); opt.value = sub; opt.textContent = sub; subjectFilter.append(opt); });
+    if (subjects.includes(current)) subjectFilter.value = current;
+  }
+  if (!myCourses.length) {
+    const empty = document.createElement('p'); empty.className = 'empty-state';
+    empty.textContent = myCoursesSource === 'cache' ? 'Aucun cours enregistré sur cet appareil pour le moment.' : 'Tes séances enregistrées apparaîtront ici après ta première révision.';
+    list.append(empty); return;
+  }
+  const rows = filteredCourses();
+  if (!rows.length) {
+    const empty = document.createElement('p'); empty.className = 'empty-state';
+    empty.textContent = 'Aucun cours ne correspond à ta recherche ou à ce filtre.'; list.append(empty); return;
+  }
+  rows.forEach(item => {
+    courseCache.set(item.id, item);
+    const card = document.createElement('article'); card.className = 'course-card';
+    const title = document.createElement('h3'); title.textContent = item.title || 'Révision';
+    const meta = document.createElement('p'); meta.className = 'course-card-meta';
+    meta.textContent = `${subjectOf(item)} · ${item.level || 'Niveau non précisé'} · ${item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : 'Date inconnue'}`;
+    const badges = document.createElement('div'); badges.className = 'course-badges';
+    const score = scoreOf(item), valid = isValidated(item);
+    if (score !== null && !Number.isNaN(score)) {
+      const badge = document.createElement('span'); badge.className = `course-badge ${valid ? 'validated' : 'improve'}`;
+      badge.textContent = `${score} % · ${valid ? 'Validé' : 'À améliorer'}`; badges.append(badge);
+    }
+    if (item.session_status === 'active' || item.session_status === 'preparing') {
+      const badge = document.createElement('span'); badge.className = 'course-badge'; badge.textContent = 'Séance en cours'; badges.append(badge);
+    }
+    if (item.source_label) {
+      const badge = document.createElement('span'); badge.className = 'course-badge'; badge.textContent = item.source_label; badges.append(badge);
+    }
+    const actions = document.createElement('div'); actions.className = 'course-card-actions';
+    const openBtn = document.createElement('button'); openBtn.type = 'button'; openBtn.textContent = 'Ouvrir le cours';
+    openBtn.addEventListener('click', () => openCourse(item.id));
+    const restartBtn = document.createElement('button'); restartBtn.type = 'button'; restartBtn.className = 'sec';
+    restartBtn.textContent = item.session_status === 'active' || item.session_status === 'preparing' ? 'Reprendre la séance' : 'Recommencer le quiz';
+    restartBtn.addEventListener('click', () => restartCourse(item.id));
+    actions.append(openBtn, restartBtn);
+    card.append(title, meta, badges, actions); list.append(card);
+  });
+}
 async function loadCourses() {
   const userId = signedInUser?.id;
   if (!userId) return;
-  const list = $('coursesList'); list.replaceChildren(); courseCache.clear();
-  const { data, error } = await db.from('study_sessions').select('id,title,level,created_at,session_status').eq('user_id', userId).order('created_at', { ascending: false }).limit(30);
+  const list = $('coursesList'); if (!list) return;
+  list.setAttribute('aria-busy', 'true');
+  try {
+    const { data, error } = await db.from('study_sessions')
+      .select('id,title,level,subject,summary,source_label,source_kind,final_score,created_at,updated_at,session_status,session_mode,profile_snapshot,question_count,questions,score_points,weak_topics,course_text')
+      .eq('user_id', userId).order('created_at', { ascending: false }).limit(100);
+    if (signedInUser?.id !== userId) return;
+    if (error || !Array.isArray(data)) throw error || new Error('courses_load_failed');
+    myCourses = data; myCoursesSource = 'online'; cacheCourses(data, userId);
+  } catch (error) {
+    if (signedInUser?.id !== userId) return;
+    myCourses = readCachedCourses(userId); myCoursesSource = myCourses.length ? 'cache' : 'none';
+    console.warn('courses_online_load_failed_cache_used', String(error?.message || error));
+  } finally { list.removeAttribute('aria-busy'); }
   if (signedInUser?.id !== userId) return;
-  if (error) { list.innerHTML = '<p class="empty-state">Impossible de charger tes cours pour le moment.</p>'; return; }
-  if (!data?.length) { list.innerHTML = '<p class="empty-state">Tes séances enregistrées apparaîtront ici après ta première révision.</p>'; return; }
-  data.forEach(item => {
-    courseCache.set(item.id, item);
-    const card = document.createElement('article'); card.className = 'data-card';
-    const title = document.createElement('h3'); title.textContent = item.title || 'Révision';
-    const meta = document.createElement('p'); meta.textContent = `${item.level || 'Niveau non précisé'} · ${item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : 'Date inconnue'}`;
-    const action = document.createElement('button'); action.type = 'button'; action.className = 'list-action'; action.textContent = item.session_status === 'active' || item.session_status === 'preparing' ? 'Reprendre la séance' : 'Recommencer le quiz';
-    action.addEventListener('click', () => restartCourse(item.id));
-    card.append(title, meta, action); list.append(card);
-  });
+  renderCourses();
 }
+function courseListenText(item) {
+  const parts = [];
+  if (item.summary) parts.push(`Synthèse. ${item.summary}`);
+  if (item.course_text) parts.push(item.course_text);
+  if (Array.isArray(item.weak_topics) && item.weak_topics.length) parts.push(`Notions à revoir : ${item.weak_topics.join('. ')}`);
+  return parts.join('\n\n').slice(0, 3000) || 'Ce cours ne contient pas encore d’explication à réécouter.';
+}
+function openCourse(id) {
+  const item = courseCache.get(id) || myCourses.find(x => x.id === id);
+  if (!item) return;
+  openCourseId = id;
+  $('courseDetailTitle').textContent = item.title || 'Révision';
+  const score = scoreOf(item), valid = isValidated(item);
+  $('courseDetailMeta').textContent = [
+    subjectOf(item), item.level || '', item.created_at ? new Date(item.created_at).toLocaleString('fr-FR') : '',
+    item.source_label || '', score !== null && !Number.isNaN(score) ? `Score : ${score} % (${valid ? 'Validé' : 'À améliorer'})` : ''
+  ].filter(Boolean).join(' · ');
+  $('courseDetailStatus').textContent = navigator.onLine ? '' : 'Hors ligne : lecture et fiche PDF restent disponibles sur cet appareil.';
+  const summary = $('courseSummary'); summary.replaceChildren();
+  const sumP = document.createElement('p'); sumP.className = 'pre-wrap';
+  sumP.textContent = item.summary || 'Aucune synthèse automatique n’est encore enregistrée pour ce cours. L’explication complète ci-dessous reste consultable.';
+  summary.append(sumP);
+  const body = $('courseBody'); body.replaceChildren();
+  const bodyP = document.createElement('p'); bodyP.className = 'pre-wrap';
+  bodyP.textContent = item.course_text || 'Le texte de ce cours n’est pas disponible pour le moment.';
+  body.append(bodyP);
+  const qsBox = $('courseQuestions'); qsBox.replaceChildren();
+  const questions = Array.isArray(item.questions) ? item.questions : [];
+  if (!questions.length) {
+    const empty = document.createElement('p'); empty.className = 'empty-state'; empty.textContent = 'Aucune question enregistrée pour ce cours.'; qsBox.append(empty);
+  } else {
+    questions.forEach((q, index) => {
+      const box = document.createElement('div'); box.className = 'course-qa';
+      const qp = document.createElement('p'); qp.className = 'qa-q'; qp.textContent = `${index + 1}. ${q.q || 'Question'}`;
+      const ap = document.createElement('p'); ap.className = 'qa-a'; ap.textContent = `Réponse attendue : ${q.a || '—'}`;
+      box.append(qp, ap);
+      if (q.last_answer) { const lp = document.createElement('p'); lp.className = 'qa-a'; lp.textContent = `Ta réponse : ${q.last_answer}`; box.append(lp); }
+      if (q.source) { const sp = document.createElement('p'); sp.className = 'qa-src'; sp.textContent = `Référence : ${q.source}`; box.append(sp); }
+      qsBox.append(box);
+    });
+  }
+  if (Array.isArray(item.weak_topics) && item.weak_topics.length) {
+    const weak = document.createElement('p'); weak.className = 'pre-wrap'; weak.textContent = `Notions à revoir : ${item.weak_topics.join(' / ')}`; qsBox.append(weak);
+  }
+  $('courseDetail').hidden = false;
+  $('courseDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function closeCourse() { openCourseId = null; $('courseDetail').hidden = true; voiceAgent.clearAudio(); }
+function slugify(text) { return String(text || 'cours').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 60) || 'cours'; }
+function downloadCoursePdf(item) {
+  const jsPDF = window.jspdf?.jsPDF;
+  if (!jsPDF) { $('courseDetailStatus').textContent = 'La génération PDF nécessite la bibliothèque jsPDF, absente de cette page.'; return; }
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const margin = 48, width = doc.internal.pageSize.getWidth() - margin * 2;
+  let y = margin;
+  const wrap = (text, size, style = 'normal') => {
+    doc.setFont('helvetica', style); doc.setFontSize(size);
+    const lines = doc.splitTextToSize(String(text || ''), width);
+    lines.forEach(line => {
+      if (y > doc.internal.pageSize.getHeight() - margin) { doc.addPage(); y = margin; }
+      doc.text(line, margin, y); y += size * 1.35;
+    });
+    y += 4;
+  };
+  doc.setFillColor(75, 23, 44); doc.rect(0, 0, doc.internal.pageSize.getWidth(), 64, 'F');
+  doc.setTextColor(255, 250, 242); doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+  doc.text('Tata Prof — Fiche de révision', margin, 40);
+  doc.setTextColor(30, 30, 30); y = 96;
+  wrap(item.title || 'Révision', 18, 'bold');
+  const score = scoreOf(item), valid = isValidated(item);
+  wrap([subjectOf(item), item.level || '', item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : '', item.source_label || '', score !== null && !Number.isNaN(score) ? `Score : ${score} % — ${valid ? 'Validé' : 'À améliorer'}` : ''].filter(Boolean).join(' · '), 11);
+  if (item.summary) { wrap('Synthèse des notions importantes', 14, 'bold'); wrap(item.summary, 11); }
+  if (item.course_text) { wrap('Explications du cours', 14, 'bold'); wrap(item.course_text, 11); }
+  const questions = Array.isArray(item.questions) ? item.questions : [];
+  if (questions.length) {
+    wrap('Questions, réponses attendues et corrections', 14, 'bold');
+    questions.forEach((q, index) => {
+      wrap(`${index + 1}. ${q.q || 'Question'}`, 11, 'bold');
+      wrap(`Réponse attendue : ${q.a || '—'}`, 11);
+      if (q.last_answer) wrap(`Ta réponse : ${q.last_answer}`, 11);
+      if (q.source) wrap(`Référence : ${q.source}`, 10);
+    });
+  }
+  if (Array.isArray(item.weak_topics) && item.weak_topics.length) wrap(`Notions à revoir : ${item.weak_topics.join(' / ')}`, 11, 'bold');
+  doc.save(`tata-prof-${slugify(item.title)}.pdf`);
+}
+async function deleteCourse(id) {
+  const userId = signedInUser?.id;
+  if (!userId) return;
+  const item = courseCache.get(id) || myCourses.find(x => x.id === id);
+  const label = item?.title || 'ce cours';
+  if (!window.confirm(`Supprimer « ${label} » de ton espace personnel ? Cette action est définitive.`)) return;
+  try {
+    const { error } = await db.from('study_sessions').delete().eq('id', id).eq('user_id', userId);
+    if (error) throw error;
+    if (signedInUser?.id !== userId) return;
+    myCourses = myCourses.filter(x => x.id !== id); courseCache.delete(id);
+    cacheCourses(myCourses, userId);
+    if (openCourseId === id) closeCourse();
+    renderCourses();
+    $('coursesOfflineNote').textContent = 'Cours supprimé de ton espace personnel.';
+  } catch (error) {
+    console.error('course_delete_failed', String(error?.message || error));
+    const note = $('coursesOfflineNote'); if (note) note.textContent = navigator.onLine ? 'Impossible de supprimer ce cours pour le moment.' : 'Hors ligne : la suppression nécessite une connexion. Le cours reste visible depuis le cache.';
+  }
+}
+$('courseSearch')?.addEventListener('input', renderCourses);
+$('courseSubjectFilter')?.addEventListener('change', renderCourses);
+$('courseSort')?.addEventListener('change', renderCourses);
+if ($('courseDetailClose')) $('courseDetailClose').onclick = closeCourse;
+if ($('courseRestart')) $('courseRestart').onclick = () => { if (openCourseId) restartCourse(openCourseId); };
+if ($('courseDelete')) $('courseDelete').onclick = () => { if (openCourseId) deleteCourse(openCourseId); };
+if ($('courseDownloadPdf')) $('courseDownloadPdf').onclick = () => { const item = openCourseId ? (courseCache.get(openCourseId) || myCourses.find(x => x.id === openCourseId)) : null; if (item) downloadCoursePdf(item); };
+if ($('courseListen')) $('courseListen').onclick = async () => {
+  const item = openCourseId ? (courseCache.get(openCourseId) || myCourses.find(x => x.id === openCourseId)) : null;
+  if (!item) return;
+  if (!navigator.onLine) { $('courseDetailStatus').textContent = 'La réécoute vocale nécessite une connexion (génération audio à la demande). Le texte reste lisible hors ligne.'; return; }
+  const label = $('courseListenLabel');
+  try {
+    if (label) label.textContent = 'Lecture en cours…';
+    await voiceAgent.speak(courseListenText(item), 'encouragement');
+    if (label) label.textContent = 'Réécouter l’explication';
+  } catch (error) { if (label) label.textContent = 'Réécouter l’explication'; }
+};
+window.addEventListener('offline', () => { if (!$('courses').hidden) renderCourses(); });
+window.addEventListener('online', () => { if (!$('courses').hidden) loadCourses(); });
 async function restartCourse(id) {
   const userId = signedInUser?.id;
   if (!userId) return;
   // Reprise d'une séance déjà commencée : ne jamais redire la salutation d'accueil.
   voiceAgent.clearAudio();
-  const { data: item, error } = await db.from('study_sessions').select('id,title,level,course_text,session_mode,profile_snapshot,question_count,questions,current_question,score_points,weak_topics,session_status').eq('id', id).eq('user_id', userId).single();
+  const { data: item, error } = await db.from('study_sessions').select('id,title,level,subject,summary,source_label,source_kind,final_score,course_text,session_mode,profile_snapshot,question_count,questions,current_question,score_points,weak_topics,session_status').eq('id', id).eq('user_id', userId).single();
   if (signedInUser?.id !== userId) return;
   if (error || !item?.course_text) return say('Ce cours ne contient pas encore de texte à réviser.');
   $('coursesList').setAttribute('aria-busy', 'true');
@@ -544,7 +765,9 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 function clearPersonalUi() {
   files = []; course = ''; qs = []; i = 0; tries = 0; points = 0; weak = []; level = '';
   sessionId = null; sessionMode = 'topic'; sessionProfileSnapshot = {}; pendingStart = null; pendingOrderKey = null; accountWallet = null;
-  courseCache.clear(); applyProfile({});
+  courseCache.clear(); myCourses = []; myCoursesSource = 'none'; openCourseId = null;
+  try { if (previousUserId) localStorage.removeItem(coursesStorageKey(previousUserId)); } catch (e) { console.warn('courses_cache_clear_failed', String(e?.message || e)); }
+  applyProfile({});
   for (const page of ALL_PAGES) $(page).hidden = true;
   setNavVisible(false);
   $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('directQuestion').value = ''; $('directFollowup').value = ''; $('directThread').replaceChildren(); directTurns = []; directRemaining = null; updateDirectQuota();
@@ -745,13 +968,27 @@ function ask() {
   const source = String(qs[i].source || '').trim(); $('questionSource').textContent = source ? `Référence : ${source}` : ''; $('questionSource').hidden = !source;
   say(qs[i].q);
 }
+function courseSummaryText() {
+  const lines = [];
+  if (course) lines.push(String(course).slice(0, 1500));
+  if (weak.length) lines.push(`Notions à revoir : ${weak.join(' / ')}`);
+  const mastered = qs.filter(q => q.correct && !q.tries).map(q => q.q).filter(Boolean);
+  if (mastered.length) lines.push(`Notions maîtrisées : ${mastered.slice(0, 5).join(' / ')}`);
+  return lines.join('\n\n').slice(0, 4000);
+}
 async function saveSessionProgress(status = 'active') {
   const userId = signedInUser?.id;
   if (!sessionId || !userId) return;
-  const { error } = await db.from('study_sessions').update({
+  const payload = {
     questions: qs, current_question: status === 'completed' ? qs.length : i,
     score_points: points, weak_topics: weak, session_status: status, updated_at: new Date().toISOString()
-  }).eq('id', sessionId).eq('user_id', userId);
+  };
+  if (status === 'completed') {
+    payload.final_score = qs.length ? Math.round(points / qs.length * 100) : null;
+    payload.summary = courseSummaryText();
+    payload.subject = String(sessionProfileSnapshot?.track || '').trim();
+  }
+  const { error } = await db.from('study_sessions').update(payload).eq('id', sessionId).eq('user_id', userId);
   if (error) console.warn('session_progress_save_failed', error.message);
 }
 async function grade(answer) {
