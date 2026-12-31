@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
-<main id="app">
+<main id="app" data-auth-state="signed-out">
   <header class="brand-header">
     <span class="brand-mark" id="ep">Tata Prof</span>
     <p class="brand-subtitle">Ta prof de révision, à ton rythme</p>
@@ -26,6 +26,7 @@
   <section id="login" class="panel auth-panel">
     <h1 id="authTitle">Connexion</h1>
     <p id="authHelp">Connecte-toi pour retrouver tes révisions.</p>
+    <p id="authFeedback" class="auth-feedback" role="status" aria-live="polite" hidden></p>
     <form id="authForm">
       <label class="sr-only" for="email">Adresse e-mail</label>
       <input id="email" type="email" placeholder="Adresse e-mail" autocomplete="email" required>
