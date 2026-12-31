@@ -1,90 +1,457 @@
-const $=id=>document.getElementById(id);
-let files=[],course='',qs=[],i=0,tries=0,points=0,weak=[],voice=true,level='',sessionId=null;
-for(let k=0;k<22;k++){const d=document.createElement('i'),z=4+Math.random()*14;d.className='dot';d.style.cssText=`width:${z}px;height:${z}px;left:${Math.random()*100}%;top:0;background:${['#e9c98a','#ff6f91','#fff1dc'][k%3]};animation-duration:${10+Math.random()*14}s;animation-delay:-${Math.random()*24}s`;document.body.prepend(d)}
-function mood(m){$('app').className=m}
-function say(text,m=''){
- mood(m);$('cap').textContent='';text.split(' ').forEach((w,k)=>{const e=document.createElement(k%4===1?'b':'span');e.textContent=w+' ';$('cap').append(e)});
- if(voice)voiceAgent.speak(text).catch(error=>{console.error('gemini_live_speech_failed',String(error?.message||error));$('voiceStatus').textContent='Voix naturelle indisponible. Réessaie dans un instant.'});
+const $ = id => document.getElementById(id);
+let files = [], course = '', qs = [], i = 0, tries = 0, points = 0, weak = [], voice = true, level = '', sessionId = null, signedInUser = null, sessionMode = 'topic';
+const PAGE_VIEWS = ['home', 'courses', 'progress', 'profile'];
+const courseCache = new Map();
+
+function mood(value) { $('app').className = value; }
+function setVoiceStatus(text, state = 'disconnected') {
+  $('voiceStatus').textContent = text;
+  $('voiceDot').className = `voice-indicator ${state}`;
 }
-function fail(e){say(e&&e.code==='quota'?'Tu as atteint la limite du jour. Reviens demain.':e&&e.code==='auth'?'Reconnecte-toi.':e&&e.code==='config'?'La clé Gemini n’est pas encore activée.':'Ça n’a pas marché. Vérifie ta connexion et réessaie.')}
-const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-function authHeader(session){return session?{Authorization:`Bearer ${session.access_token}`}:{}}
-async function ai(body){
- const {data}=await db.auth.getSession();
- const r=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json',...authHeader(data.session)},body:JSON.stringify({...body,session_id:body.session_id||sessionId})});
- const j=await r.json().catch(()=>({}));if(!r.ok)throw{code:j.error};return j.text;
+function say(text, expression = '') {
+  mood(expression);
+  $('cap').textContent = '';
+  String(text).split(' ').forEach((word, index) => {
+    const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
+    element.textContent = `${word} `; $('cap').append(element);
+  });
+  if (voice) voiceAgent.speak(text).catch(error => {
+    console.error('voice_speech_failed', String(error?.message || error));
+    setVoiceStatus('Connexion vocale nécessaire', 'error');
+  });
 }
-async function remember(userText,assistantText){
- if(!sessionId)return;const {data}=await db.auth.getSession();if(!data.session)return;
- await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json',...authHeader(data.session)},body:JSON.stringify({action:'remember',session_id:sessionId,user_text:userText,assistant_text:assistantText})});
+function fail(error) {
+  const code = error?.code;
+  if (code === 'quota') return say('Tu as atteint la limite quotidienne de révisions. Réessaie demain.');
+  if (code === 'auth') return say('Ta session a expiré. Reconnecte-toi.');
+  if (code === 'groq_not_configured') return say('Le service Groq n’est pas encore configuré côté serveur.');
+  if (code === 'groq_credentials') return say('La configuration Groq est refusée. Vérifie la clé API côté serveur.');
+  if (code === 'groq_rate_limit') return say('Groq est temporairement limité. Réessaie dans quelques instants.');
+  if (code === 'groq_vision_model') return say('Le modèle Groq pour les images n’est pas disponible. Vérifie GROQ_VISION_MODEL et son accès.');
+  say('Ça n’a pas marché. Vérifie ta connexion et réessaie.');
 }
-const parse=t=>{const a=t.search(/[\[{]/),b=Math.max(t.lastIndexOf(']'),t.lastIndexOf('}'));return JSON.parse(t.slice(a,b+1))};
-async function toJpeg(f){const b=await createImageBitmap(f),k=Math.min(1,1400/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.75).split(',')[1]}
-function bytesToBase64(bytes){let s='';const step=0x8000;for(let i=0;i<bytes.length;i+=step)s+=String.fromCharCode(...bytes.subarray(i,i+step));return btoa(s)}
-function downsample(input,from,to){if(from===to)return input;const ratio=from/to,out=new Float32Array(Math.round(input.length/ratio));for(let i=0;i<out.length;i++){const start=Math.floor(i*ratio),end=Math.min(Math.floor((i+1)*ratio),input.length);let sum=0;for(let j=start;j<end;j++)sum+=input[j];out[i]=sum/Math.max(1,end-start)}return out}
-function pcm16(input){const out=new Int16Array(input.length);for(let i=0;i<input.length;i++)out[i]=Math.max(-1,Math.min(1,input[i]))*0x7fff;return new Uint8Array(out.buffer)}
-class GeminiVoice{
- constructor(){this.ws=null;this.ready=null;this.audio=null;this.nextTime=0;this.sources=new Set();this.listening=false;this.speaking=false;this.lastSpeech=0;this.preRoll=[];this.inputText='';this.outputText=''}
- unlockAudio(){try{if(!this.audio)this.audio=new AudioContext({sampleRate:24000});if(this.audio.state==='suspended')this.audio.resume().catch(()=>{})}catch(error){console.warn('audio_context_unavailable',String(error?.message||error))}}
- async connect(){
-  if(this.ws&&this.ws.readyState===1)return;
-  if(this.ready)return this.ready;
-  this.ready=(async()=>{
-   $('voiceStatus').textContent='Connexion à la voix naturelle…';
-   const {data}=await db.auth.getSession();if(!data.session)throw new Error('auth');
-   const r=await fetch('/api/live-token',{method:'POST',headers:authHeader(data.session)});const j=await r.json();if(!r.ok)throw new Error(j.error||'live_token');
-   await new Promise((resolve,reject)=>{
-    const ws=new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(j.token)}`);this.ws=ws;
-    const timer=setTimeout(()=>reject(new Error('live_timeout')),10000);
-    ws.onopen=()=>ws.send(JSON.stringify({setup:{
-     model:'models/gemini-live-1',
-     generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Aoede'}},languageCode:'fr-FR'}},
-     outputAudioTranscription:{},
-     inputAudioTranscription:{},
-     realtimeInputConfig:{automaticActivityDetection:{disabled:true}},
-     systemInstruction:{parts:[{text:'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel et expressif, avec des intonations variées, des pauses courtes et une énergie encourageante, sans ton robotique ni exagération. Réponds uniquement en français, avec un humour bienveillant et des réponses courtes adaptées à un élève sénégalais.'}]},
-     contextWindowCompression:{triggerTokens:'20000',slidingWindow:{targetTokens:'6000'}}
-    }}));
-    ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.error){clearTimeout(timer);reject(new Error(m.error.message||'live_api_error'));ws.close();return}if(m.setupComplete){clearTimeout(timer);$('voiceStatus').textContent='Voix naturelle prête';resolve()}this.receive(m)};
-    ws.onerror=()=>{clearTimeout(timer);reject(new Error('live_socket'))};ws.onclose=()=>{this.ws=null;this.ready=null};
-   });
-  })();
-  try{await this.ready}catch(e){this.ready=null;throw e}return this.ready;
- }
- receive(m){
-  const sc=m.serverContent||{};
-  if(sc.inputTranscription?.text)this.inputText+=sc.inputTranscription.text;
-  if(sc.outputTranscription?.text){this.outputText+=sc.outputTranscription.text;$('voiceStatus').textContent=this.outputText}
-  for(const part of sc.modelTurn?.parts||[]){if(part.inlineData?.data)this.play(part.inlineData.data)}
-  if(sc.interrupted)this.clearAudio();
-  if(sc.turnComplete){if(this.inputText)remember(this.inputText,this.outputText);this.inputText='';this.outputText='';$('voiceStatus').textContent='Voix prête'}
- }
- send(message){if(this.ws?.readyState!==1)return false;this.ws.send(JSON.stringify(message));return true}
- async speak(text){if(!voice)return;await this.connect();$('voiceStatus').textContent='Voix naturelle active';if(!this.send({realtimeInput:{text}}))throw new Error('live_socket_closed')}
- play(b64){this.unlockAudio();if(!this.audio)return;const raw=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));if(raw.length<=4)return;const pcm=new Int16Array(raw.buffer,raw.byteOffset,Math.floor(raw.byteLength/2));const buffer=this.audio.createBuffer(1,pcm.length,24000),channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const src=this.audio.createBufferSource();src.buffer=buffer;src.connect(this.audio.destination);const start=Math.max(this.nextTime,this.audio.currentTime);src.start(start);this.nextTime=start+buffer.duration;this.sources.add(src);src.onended=()=>this.sources.delete(src);$('app').classList.add('talk')}
- clearAudio(){for(const s of this.sources){try{s.stop()}catch(e){}}this.sources.clear();this.nextTime=0;$('app').classList.remove('talk')}
- async startListening(){
-  this.unlockAudio();await this.connect();if(this.listening)return;const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});const source=this.audio.createMediaStreamSource(stream),processor=this.audio.createScriptProcessor(2048,1,1),mute=this.audio.createGain();mute.gain.value=0;source.connect(processor);processor.connect(mute);mute.connect(this.audio.destination);this.stream=stream;this.processor=processor;this.listening=true;this.speaking=false;this.preRoll=[];this.inputText='';this.outputText='';$('voiceStatus').textContent='Écoute… parle naturellement';
-  processor.onaudioprocess=e=>{if(!this.listening)return;const pcm=pcm16(downsample(e.inputBuffer.getChannelData(0),this.audio.sampleRate,16000));let rms=0;const f=e.inputBuffer.getChannelData(0);for(const v of f)rms+=v*v;rms=Math.sqrt(rms/Math.max(1,f.length));const now=performance.now();const chunk={data:bytesToBase64(pcm),rms};if(!this.speaking){this.preRoll.push(chunk);if(this.preRoll.length>6)this.preRoll.shift();if(rms>0.018){this.send({realtimeInput:{activityStart:{}}});for(const c of this.preRoll)this.send({realtimeInput:{audio:{data:c.data,mimeType:'audio/pcm;rate=16000'}}});this.speaking=true;this.lastSpeech=now;$('voiceStatus').textContent='Je t’écoute…'}}else if(rms>0.012){this.send({realtimeInput:{audio:{data:chunk.data,mimeType:'audio/pcm;rate=16000'}}});this.lastSpeech=now}else if(now-this.lastSpeech>=650){this.send({realtimeInput:{activityEnd:{}}});this.speaking=false;$('voiceStatus').textContent='Tata Prof réfléchit…'}};
- }
- stopListening(){if(!this.listening)return;if(this.speaking)this.send({realtimeInput:{activityEnd:{}}});this.listening=false;this.speaking=false;this.processor?.disconnect();this.stream?.getTracks().forEach(t=>t.stop());this.processor=null;this.stream=null;$('voiceStatus').textContent='Prêt à écouter'}
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const authHeader = session => session ? { Authorization: `Bearer ${session.access_token}` } : {};
+function currentProfile() {
+  return {
+    display_name: $('profileName').value.trim(),
+    language: $('profileLanguage').value || 'Français',
+    country: $('profileCountry').value.trim() || 'Sénégal',
+    level: $('profileLevel').value || 'Lycée',
+    class_name: $('profileClass').value.trim(),
+    track: $('profileTrack').value.trim()
+  };
 }
-const voiceAgent=new GeminiVoice();
-db.auth.onAuthStateChange((ev,session)=>{const on=!!session;$('login').hidden=on;$('out').hidden=!on;$('voiceControls').hidden=!on;if(!on){$('quiz').hidden=$('end').hidden=true;$('home').hidden=true}else if($('quiz').hidden&&$('end').hidden){$('home').hidden=false;if(ev==='SIGNED_IN')say('Envoie ton cours. Et j’espère que tu l’as ouvert au moins une fois !')}});
-function authMessage(error,method){const m=String(error?.message||'').toLowerCase();if(m.includes('password')&&m.includes('6'))return 'Le mot de passe doit contenir au moins 6 caractères.';if(m.includes('already registered')||m.includes('already been registered')||m.includes('user already exists'))return 'Cette adresse possède déjà un compte. Connecte-toi plutôt.';if(m.includes('invalid login credentials'))return 'Adresse e-mail ou mot de passe incorrect.';if(m.includes('email not confirmed'))return 'Confirme ton adresse e-mail puis réessaie.';return method==='signUp'?'Création impossible : vérifie ton adresse e-mail et ton mot de passe.':'Connexion impossible : vérifie ton adresse e-mail et ton mot de passe.'}
-function setAuthMode(mode){const creating=mode==='signUp';$('authTitle').textContent=creating?'Créer un compte':'Connexion';$('authHelp').textContent=creating?'Renseigne ton adresse e-mail et choisis un mot de passe.':'Connecte-toi pour retrouver tes révisions.';$('loginActions').hidden=creating;$('signupActions').hidden=!creating;$('pass').autocomplete=creating?'new-password':'current-password';$('email').focus()}
-async function auth(method){const email=$('email').value.trim(),password=$('pass').value;if(!email||!password)return say('Renseigne ton adresse e-mail et ton mot de passe.');if(method==='signUp'&&password.length<6)return say('Le mot de passe doit contenir au moins 6 caractères.');try{const {data,error}=await db.auth[method]({email,password});if(error)return say(authMessage(error,method));if(method==='signUp'&&!data.session)say('Compte créé, mais la connexion automatique n’a pas abouti. Vérifie le réglage de confirmation e-mail dans Supabase.')}catch(error){say(authMessage(error,method))}}
-let authMode='signInWithPassword';$('authForm').onsubmit=e=>{e.preventDefault();if(voice)voiceAgent.unlockAudio();auth(authMode)};$('showSignup').onclick=()=>{authMode='signUp';setAuthMode(authMode)};$('showSignin').onclick=()=>{authMode='signInWithPassword';setAuthMode(authMode)};$('out').onclick=()=>{voiceAgent.stopListening();return db.auth.signOut()};
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
-function updateCourseInputs(){$('names').textContent=files.map(f=>f.name).join(', ');$('go').disabled=!files.length&&!$('topic').value.trim()}
-$('file').onchange=e=>{files=[...e.target.files];updateCourseInputs();e.target.value=''};
-$('camera').onchange=e=>{if(e.target.files?.length)files=[...files,...e.target.files];updateCourseInputs();e.target.value=''};
-$('cameraButton').onclick=()=>$('camera').click();$('topic').oninput=updateCourseInputs;
-$('again').addEventListener('click',()=>{files=[];$('camera').value='';$('topic').value='';$('lessonPanel').hidden=true;$('lessonPanel').open=false;updateCourseInputs()});
-$('voice').onclick=()=>{voice=!voice;$('voice').textContent=voice?'Voix active':'Voix coupée';if(voice)voiceAgent.unlockAudio();else{voiceAgent.clearAudio();$('voiceStatus').textContent='Voix coupée'}};
-$('talk').onclick=async()=>{try{if(voiceAgent.listening){voiceAgent.stopListening();$('talk').textContent='Parler à Tata Prof'}else{$('talk').textContent='Arrêter l’écoute';await voiceAgent.startListening()}}catch(e){$('talk').textContent='Parler à Tata Prof';$('voiceStatus').textContent=e?.name==='NotAllowedError'?'Micro indisponible. Autorise son accès.':'Connexion à la voix naturelle impossible.'}};
-async function readCourse(){let text='',imgs=[];const topic=$('topic').value.trim();if(topic)text=`Sujet prioritaire demandé par l’élève : ${topic}\n\n`;for(const f of files){if(f.type==='application/pdf'){const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;for(let p=1;p<=Math.min(pdf.numPages,40);p++){const page=await pdf.getPage(p),t=(await page.getTextContent()).items.map(x=>x.str).join(' ');if(t.trim().length>80)text+=t+'\n';else if(imgs.length<12){const v=page.getViewport({scale:1.6}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;await page.render({canvasContext:c.getContext('2d'),viewport:v}).promise;imgs.push(await new Promise(r=>c.toBlob(r,'image/jpeg',.85)))}}}else imgs.push(f)}for(const f of imgs.slice(0,12))text+=await ai({action:'transcribe',image:await toJpeg(f)})+'\n';return text.slice(0,60000)}
-$('go').onclick=async()=>{if(voice)voiceAgent.unlockAudio();const topic=$('topic').value.trim(),topicOnly=!files.length;if(topicOnly&&!topic)return;$('go').disabled=true;level=$('level').value;try{if(topicOnly){say(`Je te prépare un mini-cours sur ${topic}.`);const generated=parse(await ai({action:'topic',topic,level,n:$('n').value}));if(!generated?.lesson||!Array.isArray(generated.questions)||!generated.questions.length)throw new Error('topic_response');course=generated.lesson;qs=generated.questions;$('lessonTitle').textContent=`Mini-cours : ${topic}`;$('lessonText').textContent=course;$('lessonPanel').open=true;$('lessonPanel').hidden=false}else{$('lessonPanel').hidden=true;$('lessonPanel').open=false;say('Je lis ton cours. Ne bouge pas, ça peut prendre une minute.');course=await readCourse();if(!course.trim())throw new Error('empty_course')}const title=(topic||files.map(f=>f.name).join(', ')||'Révision').slice(0,120);const created=await db.from('study_sessions').insert({title,level,course_text:course}).select('id').single();if(created.error)throw created.error;sessionId=created.data.id;if(!topicOnly)qs=parse(await ai({action:'questions',course,level,n:$('n').value}));if(!Array.isArray(qs)||!qs.length)throw new Error('empty_questions');i=0;points=0;weak=[];$('home').hidden=true;$('quiz').hidden=false;ask()}catch(e){fail(e);$('go').disabled=false}};
-function lock(b){$('send').disabled=$('idk').disabled=b}function ask(){tries=0;lock(false);$('send').hidden=$('idk').hidden=$('ans').hidden=false;$('next').hidden=true;$('ans').value='';$('ep').textContent=`Question ${i+1} sur ${qs.length}`;say(qs[i].q)}
-async function grade(answer){lock(true);const q=qs[i];say('Hmm… laisse-moi voir ça.');try{const r=parse(await ai({action:'grade',course,level,q:q.q,a:q.a,answer,last:tries>0}));const ok=r.correct===true;say(String(r.message),ok?'happy':'angry');if(ok)points+=tries?.5:1;else tries++;if(ok||tries>1){if(!ok||tries)weak.push(q.q);$('send').hidden=$('idk').hidden=$('ans').hidden=true;$('next').hidden=false;$('next').textContent=i+1<qs.length?'Question suivante':'Voir mon résultat'}else{lock(false);$('idk').disabled=true;$('ans').value=''}}catch(e){fail(e);lock(false)}}
-$('send').onclick=()=>{const a=$('ans').value.trim();if(a)grade(a)};$('idk').onclick=()=>grade('Je ne sais pas');$('next').onclick=()=>{if(++i<qs.length)return ask();const p=Math.round(points/qs.length*100);$('quiz').hidden=true;$('end').hidden=false;$('ep').textContent='Chapitre terminé';$('score').textContent=p+' %';$('bilan').textContent=weak.length?'À revoir : '+weak.join(' / '):'Aucune question à revoir.';db.from('results').insert({score:p,weak:weak.join(' / ')}).then(({error})=>error&&console.error(error));say(`Ta compréhension est de ${p} pour cent. ${p>=80?'Je suis fière de toi !':p>=50?'C’est pas mal, mais on peut mieux faire.':'On reprend tout depuis zéro !'}`,p>=50?'happy':'angry')};$('again').onclick=()=>{$('end').hidden=true;$('home').hidden=false;sessionId=null;files=[];$('file').value='';$('names').textContent='';$('go').disabled=true;$('ep').textContent='Tata Prof';say('Envoie le prochain chapitre.')};
+async function ai(body) {
+  const { data } = await db.auth.getSession();
+  const profile = body.profile || currentProfile();
+  const requestBody = { ...body, profile, session_id: body.session_id || sessionId };
+  const response = await fetch('/api/ai', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeader(data.session) },
+    body: JSON.stringify(requestBody)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw { code: result.error || 'ia' };
+  return result.text;
+}
+async function remember(userText, assistantText) {
+  if (!sessionId) return;
+  const { data } = await db.auth.getSession();
+  if (!data.session) return;
+  await fetch('/api/ai', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader(data.session) },
+    body: JSON.stringify({ action: 'remember', session_id: sessionId, user_text: userText, assistant_text: assistantText })
+  });
+}
+const parse = text => {
+  const start = text.search(/[\[{]/), end = Math.max(text.lastIndexOf(']'), text.lastIndexOf('}'));
+  if (start < 0 || end < start) throw new Error('invalid_json');
+  return JSON.parse(text.slice(start, end + 1));
+};
+function profileStorageKey(userId = signedInUser?.id) { return userId ? `tata-prof-profile:${userId}` : ''; }
+function loadProfile(userId) {
+  let profile = {};
+  try { profile = JSON.parse(localStorage.getItem(profileStorageKey(userId)) || '{}'); }
+  catch (error) { console.warn('profile_storage_unavailable', String(error?.message || error)); }
+  $('profileName').value = profile.display_name || '';
+  $('profileLanguage').value = profile.language || 'Français';
+  $('profileCountry').value = profile.country || 'Sénégal';
+  $('profileLevel').value = profile.level || 'Lycée';
+  $('profileClass').value = profile.class_name || '';
+  $('profileTrack').value = profile.track || '';
+  $('level').value = profile.level || 'Lycée';
+  $('welcomeTitle').textContent = profile.display_name ? `Bonjour ${profile.display_name}, prête pour ta séance ?` : 'Prête pour ta séance de révision ?';
+}
+$('profileForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const key = profileStorageKey();
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(currentProfile()));
+    $('level').value = $('profileLevel').value;
+    $('welcomeTitle').textContent = $('profileName').value.trim() ? `Bonjour ${$('profileName').value.trim()}, prête pour ta séance ?` : 'Prête pour ta séance de révision ?';
+    $('profileStatus').textContent = 'Préférences enregistrées sur cet appareil.';
+  } catch (error) {
+    $('profileStatus').textContent = 'Impossible d’enregistrer les préférences sur cet appareil.';
+  }
+});
+$('profileLevel').addEventListener('change', () => { $('level').value = $('profileLevel').value; });
+
+function setNavVisible(visible) { $('bottomNav').hidden = !visible; }
+function showView(view) {
+  const target = [...PAGE_VIEWS, 'quiz', 'end'].includes(view) ? view : 'home';
+  for (const page of [...PAGE_VIEWS, 'quiz', 'end']) $(page).hidden = page !== target;
+  setNavVisible(!!signedInUser && PAGE_VIEWS.includes(target));
+  document.querySelectorAll('.nav-item').forEach(button => {
+    const active = button.dataset.view === target;
+    button.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+  });
+  if (target === 'courses') loadCourses();
+  if (target === 'progress') loadProgress();
+}
+document.querySelectorAll('.nav-item').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
+
+async function loadCourses() {
+  const list = $('coursesList'); list.replaceChildren(); courseCache.clear();
+  const { data, error } = await db.from('study_sessions').select('id,title,level,created_at').order('created_at', { ascending: false }).limit(30);
+  if (error) { list.innerHTML = '<p class="empty-state">Impossible de charger tes cours pour le moment.</p>'; return; }
+  if (!data?.length) { list.innerHTML = '<p class="empty-state">Tes séances enregistrées apparaîtront ici après ta première révision.</p>'; return; }
+  data.forEach(item => {
+    courseCache.set(item.id, item);
+    const card = document.createElement('article'); card.className = 'data-card';
+    const title = document.createElement('h3'); title.textContent = item.title || 'Révision';
+    const meta = document.createElement('p'); meta.textContent = `${item.level || 'Niveau non précisé'} · ${item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : 'Date inconnue'}`;
+    const action = document.createElement('button'); action.type = 'button'; action.className = 'list-action'; action.textContent = 'Recommencer le quiz';
+    action.addEventListener('click', () => restartCourse(item.id));
+    card.append(title, meta, action); list.append(card);
+  });
+}
+async function restartCourse(id) {
+  const { data: item, error } = await db.from('study_sessions').select('id,title,level,course_text').eq('id', id).single();
+  if (error || !item?.course_text) return say('Ce cours ne contient pas encore de texte à réviser.');
+  $('coursesList').setAttribute('aria-busy', 'true');
+  try {
+    sessionId = item.id; course = item.course_text; sessionMode = 'document'; level = $('profileLevel').value || item.level || 'Lycée';
+    say('Je prépare un nouveau quiz à partir de ton cours.');
+    qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: $('n').value, profile: { ...currentProfile(), level } }));
+    if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
+    i = 0; points = 0; weak = []; showView('quiz'); ask();
+  } catch (error) { fail(error); }
+  finally { $('coursesList').removeAttribute('aria-busy'); }
+}
+async function loadProgress() {
+  const list = $('resultsList'), summary = $('progressSummary');
+  list.replaceChildren(); summary.replaceChildren();
+  const { data, error } = await db.from('results').select('score,weak,created_at').order('created_at', { ascending: false }).limit(30);
+  if (error) { list.innerHTML = '<p class="empty-state">Impossible de charger ta progression pour le moment.</p>'; return; }
+  if (!data?.length) { list.innerHTML = '<p class="empty-state">Tes résultats apparaîtront ici après une première séance.</p>'; return; }
+  const average = Math.round(data.reduce((sum, result) => sum + Number(result.score || 0), 0) / data.length);
+  const value = document.createElement('strong'); value.className = 'progress-value'; value.textContent = `${average}%`;
+  const label = document.createElement('span'); label.className = 'progress-label'; label.textContent = `Score moyen sur ${data.length} ${data.length === 1 ? 'séance' : 'séances'} récentes`;
+  summary.append(value, label);
+  data.forEach(result => {
+    const card = document.createElement('article'); card.className = 'data-card';
+    const title = document.createElement('h3'); title.textContent = `${Number(result.score || 0)} %`;
+    const meta = document.createElement('p'); meta.textContent = result.created_at ? new Date(result.created_at).toLocaleString('fr-FR', { dateStyle: 'medium' }) : 'Date inconnue';
+    card.append(title, meta);
+    if (result.weak) { const weakText = document.createElement('p'); weakText.textContent = `À revoir : ${result.weak}`; card.append(weakText); }
+    list.append(card);
+  });
+}
+
+function bytesToBase64(bytes) {
+  let output = ''; const step = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += step) output += String.fromCharCode(...bytes.subarray(offset, offset + step));
+  return btoa(output);
+}
+function downsample(input, from, to) {
+  if (from === to) return input;
+  const ratio = from / to, output = new Float32Array(Math.round(input.length / ratio));
+  for (let index = 0; index < output.length; index++) {
+    const start = Math.floor(index * ratio), end = Math.min(Math.floor((index + 1) * ratio), input.length);
+    let sum = 0; for (let sample = start; sample < end; sample++) sum += input[sample];
+    output[index] = sum / Math.max(1, end - start);
+  }
+  return output;
+}
+function pcm16(input) {
+  const output = new Int16Array(input.length);
+  for (let index = 0; index < input.length; index++) output[index] = Math.max(-1, Math.min(1, input[index])) * 0x7fff;
+  return new Uint8Array(output.buffer);
+}
+class GeminiVoice {
+  constructor() {
+    this.ws = null; this.ready = null; this.audio = null; this.nextTime = 0; this.sources = new Set();
+    this.listening = false; this.speaking = false; this.lastSpeech = 0; this.preRoll = []; this.inputText = ''; this.outputText = '';
+  }
+  unlockAudio() {
+    try { if (!this.audio) this.audio = new AudioContext({ sampleRate: 24000 }); if (this.audio.state === 'suspended') this.audio.resume().catch(() => {}); }
+    catch (error) { console.warn('audio_context_unavailable', String(error?.message || error)); }
+  }
+  async connect() {
+    if (this.ws?.readyState === 1) return;
+    if (this.ready) return this.ready;
+    this.ready = (async () => {
+      setVoiceStatus('Connexion à la voix naturelle…', 'listening');
+      const { data } = await db.auth.getSession(); if (!data.session) throw new Error('auth');
+      const response = await fetch('/api/live-token', { method: 'POST', headers: authHeader(data.session) });
+      const result = await response.json(); if (!response.ok) throw new Error(result.error || 'live_token');
+      await new Promise((resolve, reject) => {
+        const ws = new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(result.token)}`);
+        this.ws = ws;
+        const timer = setTimeout(() => reject(new Error('live_timeout')), 10000);
+        ws.onopen = () => ws.send(JSON.stringify({ setup: {
+          model: 'models/gemini-live-1',
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }, languageCode: 'fr-FR' } },
+          outputAudioTranscription: {}, inputAudioTranscription: {}, realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
+          systemInstruction: { parts: [{ text: 'Tu es Tata Prof, une professeure chaleureuse et vivante. Parle un français naturel, expressif et encourageant, avec des réponses courtes adaptées à un élève sénégalais.' }] },
+          contextWindowCompression: { triggerTokens: '20000', slidingWindow: { targetTokens: '6000' } }
+        } }));
+        ws.onmessage = event => {
+          const message = JSON.parse(event.data);
+          if (message.error) { clearTimeout(timer); reject(new Error(message.error.message || 'live_api_error')); ws.close(); return; }
+          if (message.setupComplete) { clearTimeout(timer); setVoiceStatus('Voix prête · connectée', 'connected'); resolve(); }
+          this.receive(message);
+        };
+        ws.onerror = () => { clearTimeout(timer); reject(new Error('live_socket')); };
+        ws.onclose = () => { this.ws = null; this.ready = null; if (voice) setVoiceStatus('Voix non connectée', 'disconnected'); };
+      });
+    })();
+    try { await this.ready; } catch (error) { this.ready = null; throw error; }
+    return this.ready;
+  }
+  receive(message) {
+    const content = message.serverContent || {};
+    if (content.inputTranscription?.text) this.inputText += content.inputTranscription.text;
+    if (content.outputTranscription?.text) { this.outputText += content.outputTranscription.text; setVoiceStatus('Tata Prof répond à voix haute…', 'connected'); }
+    for (const part of content.modelTurn?.parts || []) if (part.inlineData?.data) this.play(part.inlineData.data);
+    if (content.interrupted) this.clearAudio();
+    if (content.turnComplete) {
+      if (this.inputText) remember(this.inputText, this.outputText);
+      this.inputText = ''; this.outputText = '';
+      setVoiceStatus(this.listening ? 'Écoute… parle naturellement' : 'Voix prête · connectée', this.listening ? 'listening' : 'connected');
+    }
+  }
+  send(message) { if (this.ws?.readyState !== 1) return false; this.ws.send(JSON.stringify(message)); return true; }
+  async speak(text) {
+    if (!voice) return;
+    await this.connect(); setVoiceStatus('Tata Prof répond à voix haute…', 'connected');
+    if (!this.send({ realtimeInput: { text } })) throw new Error('live_socket_closed');
+  }
+  play(base64) {
+    this.unlockAudio(); if (!this.audio) return;
+    const raw = Uint8Array.from(atob(base64), character => character.charCodeAt(0)); if (raw.length <= 4) return;
+    const pcm = new Int16Array(raw.buffer, raw.byteOffset, Math.floor(raw.byteLength / 2));
+    const buffer = this.audio.createBuffer(1, pcm.length, 24000), channel = buffer.getChannelData(0);
+    for (let index = 0; index < pcm.length; index++) channel[index] = pcm[index] / 32768;
+    const source = this.audio.createBufferSource(); source.buffer = buffer; source.connect(this.audio.destination);
+    const start = Math.max(this.nextTime, this.audio.currentTime); source.start(start); this.nextTime = start + buffer.duration;
+    this.sources.add(source); source.onended = () => this.sources.delete(source); $('app').classList.add('talk');
+  }
+  clearAudio() {
+    for (const source of this.sources) { try { source.stop(); } catch {} }
+    this.sources.clear(); this.nextTime = 0; $('app').classList.remove('talk');
+  }
+  async startListening() {
+    this.unlockAudio(); await this.connect(); if (this.listening) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const source = this.audio.createMediaStreamSource(stream), processor = this.audio.createScriptProcessor(2048, 1, 1), mute = this.audio.createGain();
+    mute.gain.value = 0; source.connect(processor); processor.connect(mute); mute.connect(this.audio.destination);
+    this.stream = stream; this.processor = processor; this.listening = true; this.speaking = false; this.preRoll = []; this.inputText = ''; this.outputText = '';
+    setVoiceStatus('Écoute… parle naturellement', 'listening');
+    processor.onaudioprocess = event => {
+      if (!this.listening) return;
+      const frame = event.inputBuffer.getChannelData(0), pcm = pcm16(downsample(frame, this.audio.sampleRate, 16000));
+      let energy = 0; for (const value of frame) energy += value * value;
+      const rms = Math.sqrt(energy / Math.max(1, frame.length)), now = performance.now(), chunk = { data: bytesToBase64(pcm), rms };
+      if (!this.speaking) {
+        this.preRoll.push(chunk); if (this.preRoll.length > 6) this.preRoll.shift();
+        if (rms > 0.018) {
+          this.send({ realtimeInput: { activityStart: {} } });
+          for (const recent of this.preRoll) this.send({ realtimeInput: { audio: { data: recent.data, mimeType: 'audio/pcm;rate=16000' } } });
+          this.speaking = true; this.lastSpeech = now; setVoiceStatus('Je t’écoute…', 'listening');
+        }
+      } else if (rms > 0.012) {
+        this.send({ realtimeInput: { audio: { data: chunk.data, mimeType: 'audio/pcm;rate=16000' } } }); this.lastSpeech = now;
+      } else if (now - this.lastSpeech >= 650) {
+        this.send({ realtimeInput: { activityEnd: {} } }); this.speaking = false; setVoiceStatus('Tata Prof réfléchit…', 'connected');
+      }
+    };
+  }
+  stopListening() {
+    if (!this.listening) return;
+    if (this.speaking) this.send({ realtimeInput: { activityEnd: {} } });
+    this.listening = false; this.speaking = false; this.processor?.disconnect(); this.stream?.getTracks().forEach(track => track.stop());
+    this.processor = null; this.stream = null;
+    setVoiceStatus(this.ws?.readyState === 1 ? 'Voix prête · connectée' : 'Voix non connectée', this.ws?.readyState === 1 ? 'connected' : 'disconnected');
+  }
+}
+const voiceAgent = new GeminiVoice();
+
+function authMessage(error, method) {
+  const message = String(error?.message || '').toLowerCase();
+  if (message.includes('password') && message.includes('6')) return 'Le mot de passe doit contenir au moins 6 caractères.';
+  if (message.includes('already registered') || message.includes('already been registered') || message.includes('user already exists')) return 'Cette adresse possède déjà un compte. Connecte-toi plutôt.';
+  if (message.includes('invalid login credentials')) return 'Adresse e-mail ou mot de passe incorrect.';
+  if (message.includes('email not confirmed')) return 'Confirme ton adresse e-mail puis réessaie.';
+  return method === 'signUp' ? 'Création impossible : vérifie ton adresse e-mail et ton mot de passe.' : 'Connexion impossible : vérifie ton adresse e-mail et ton mot de passe.';
+}
+function setAuthMode(mode) {
+  const creating = mode === 'signUp';
+  $('authTitle').textContent = creating ? 'Créer un compte' : 'Connexion';
+  $('authHelp').textContent = creating ? 'Renseigne ton adresse e-mail et choisis un mot de passe.' : 'Connecte-toi pour retrouver tes révisions.';
+  $('loginActions').hidden = creating; $('signupActions').hidden = !creating;
+  $('pass').autocomplete = creating ? 'new-password' : 'current-password'; $('email').focus();
+}
+async function auth(method) {
+  const email = $('email').value.trim(), password = $('pass').value;
+  if (!email || !password) return say('Renseigne ton adresse e-mail et ton mot de passe.');
+  if (method === 'signUp' && password.length < 6) return say('Le mot de passe doit contenir au moins 6 caractères.');
+  try {
+    const { data, error } = await db.auth[method]({ email, password });
+    if (error) return say(authMessage(error, method));
+    if (method === 'signUp' && !data.session) say('Compte créé, mais la connexion automatique n’a pas abouti. Vérifie le réglage de confirmation e-mail dans Supabase.');
+  } catch (error) { say(authMessage(error, method)); }
+}
+let authMode = 'signInWithPassword';
+$('authForm').onsubmit = event => { event.preventDefault(); if (voice) voiceAgent.unlockAudio(); auth(authMode); };
+$('showSignup').onclick = () => { authMode = 'signUp'; setAuthMode(authMode); };
+$('showSignin').onclick = () => { authMode = 'signInWithPassword'; setAuthMode(authMode); };
+$('out').onclick = async () => { voiceAgent.stopListening(); voiceAgent.clearAudio(); await db.auth.signOut(); };
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+
+db.auth.onAuthStateChange((event, session) => {
+  const on = !!session; signedInUser = session?.user || null;
+  $('login').hidden = on; $('out').hidden = !on; setNavVisible(on);
+  if (!on) {
+    $('quiz').hidden = $('end').hidden = $('home').hidden = $('courses').hidden = $('progress').hidden = $('profile').hidden = true;
+    voiceAgent.stopListening(); setVoiceStatus('Voix non connectée', 'disconnected');
+    return;
+  }
+  if ($('quiz').hidden && $('end').hidden) showView('home');
+  loadProfile(session.user.id);
+  if (event === 'SIGNED_IN') setTimeout(() => say('Bonjour ! Prête pour ta séance de révision ?'), 0);
+});
+
+function updateCourseInputs() {
+  $('names').textContent = files.map(file => file.name).join(', ');
+  $('go').disabled = !files.length && !$('topic').value.trim();
+}
+$('file').onchange = event => { files = [...event.target.files]; updateCourseInputs(); event.target.value = ''; };
+$('camera').onchange = event => { if (event.target.files?.length) files = [...files, ...event.target.files]; updateCourseInputs(); event.target.value = ''; };
+$('cameraButton').onclick = () => $('camera').click();
+$('topic').oninput = updateCourseInputs;
+$('again').addEventListener('click', () => {
+  files = []; $('camera').value = ''; $('topic').value = ''; $('lessonPanel').hidden = true; $('lessonPanel').open = false;
+  sessionId = null; $('names').textContent = ''; updateCourseInputs(); showView('home');
+});
+$('voice').onclick = () => {
+  voice = !voice; $('voice').textContent = voice ? 'Couper la voix' : 'Activer la voix'; $('voice').setAttribute('aria-pressed', String(voice));
+  if (voice) voiceAgent.unlockAudio(); else { voiceAgent.stopListening(); voiceAgent.clearAudio(); setVoiceStatus('Voix coupée', 'disconnected'); }
+};
+$('talk').onclick = async () => {
+  try {
+    if (voiceAgent.listening) { voiceAgent.stopListening(); $('talk').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3M9 21h6"/></svg><span>Parler à Tata Prof</span>'; }
+    else { if (!voice) { voice = true; $('voice').textContent = 'Couper la voix'; $('voice').setAttribute('aria-pressed', 'true'); } $('talk').textContent = 'Arrêter l’écoute'; await voiceAgent.startListening(); }
+  } catch (error) {
+    $('talk').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3M9 21h6"/></svg><span>Parler à Tata Prof</span>';
+    setVoiceStatus(error?.name === 'NotAllowedError' ? 'Microphone non autorisé' : 'Connexion vocale nécessaire', 'error');
+  }
+};
+
+async function toJpeg(file) {
+  const bitmap = await createImageBitmap(file), scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas'); canvas.width = bitmap.width * scale; canvas.height = bitmap.height * scale;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.75).split(',')[1];
+}
+async function readCourse() {
+  let text = '', images = [];
+  const topic = $('topic').value.trim();
+  if (topic) text = `Sujet prioritaire demandé par l'élève : ${topic}\n\n`;
+  for (const file of files) {
+    if (file.type === 'application/pdf') {
+      const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+      for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 40); pageNumber++) {
+        const page = await pdf.getPage(pageNumber), pageText = (await page.getTextContent()).items.map(item => item.str).join(' ').trim();
+        if (pageText.length > 80) text += `[Page ${pageNumber}]\n${pageText}\n\n`;
+        else if (images.length < 12) {
+          const viewport = page.getViewport({ scale: 1.6 }), canvas = document.createElement('canvas');
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+          if (blob) images.push({ file: blob, page: pageNumber, label: `Page ${pageNumber}` });
+        }
+      }
+    } else images.push({ file, page: '', label: file.name || 'Photo envoyée' });
+  }
+  for (let index = 0; index < images.length; index++) {
+    const image = images[index];
+    const transcribed = await ai({ action: 'transcribe', mode: 'photo', image: await toJpeg(image.file), page: image.page, profile: { ...currentProfile(), level } });
+    text += `[${image.label}]\n${transcribed}\n\n`;
+  }
+  return text.slice(0, 60000);
+}
+
+$('go').onclick = async () => {
+  if (voice) voiceAgent.unlockAudio();
+  const topic = $('topic').value.trim(), topicOnly = !files.length;
+  if (topicOnly && !topic) return;
+  $('go').disabled = true; level = $('level').value; sessionMode = topicOnly ? 'topic' : 'document';
+  const sessionProfile = { ...currentProfile(), level };
+  try {
+    if (topicOnly) {
+      showView('home'); say(`Je te prépare un mini-cours sur ${topic}.`);
+      const generated = parse(await ai({ action: 'topic', mode: 'topic', topic, level, n: $('n').value, profile: sessionProfile }));
+      if (!generated?.lesson || !Array.isArray(generated.questions) || !generated.questions.length) throw new Error('topic_response');
+      course = generated.lesson; qs = generated.questions;
+      $('lessonTitle').textContent = `Mini-cours : ${topic}`; $('lessonText').textContent = course; $('lessonPanel').open = true; $('lessonPanel').hidden = false;
+    } else {
+      $('lessonPanel').hidden = true; $('lessonPanel').open = false;
+      say('Je lis ton cours. Je n’utiliserai que les éléments visibles ou lisibles.');
+      course = await readCourse(); if (!course.trim()) throw new Error('empty_course');
+    }
+    const title = (topic || files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
+    const created = await db.from('study_sessions').insert({ title, level, course_text: course }).select('id').single();
+    if (created.error) throw created.error;
+    sessionId = created.data.id;
+    if (!topicOnly) qs = parse(await ai({ action: 'questions', mode: 'document', course, level, n: $('n').value, profile: sessionProfile }));
+    if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
+    i = 0; points = 0; weak = []; showView('quiz'); ask();
+  } catch (error) { fail(error); $('go').disabled = false; }
+};
+function lock(locked) { $('send').disabled = $('idk').disabled = locked; }
+function ask() {
+  tries = 0; lock(false); $('send').hidden = $('idk').hidden = $('ans').hidden = false; $('next').hidden = true; $('ans').value = '';
+  $('quizCounter').textContent = `Question ${i + 1} sur ${qs.length}`;
+  $('questionText').textContent = qs[i].q;
+  const source = String(qs[i].source || '').trim(); $('questionSource').textContent = source ? `Référence : ${source}` : ''; $('questionSource').hidden = !source;
+  say(qs[i].q);
+}
+async function grade(answer) {
+  lock(true); const question = qs[i]; say('Hmm… je vérifie ta réponse avec le cours.');
+  try {
+    const result = parse(await ai({ action: 'grade', mode: sessionMode, course, level, q: question.q, a: question.a, source: question.source || '', answer, last: tries > 0, profile: { ...currentProfile(), level } }));
+    const correct = result.correct === true; say(String(result.message), correct ? 'happy' : 'angry');
+    if (correct) points += tries ? 0.5 : 1; else tries++;
+    if (correct || tries > 1) {
+      if (!correct || tries) weak.push(question.q);
+      $('send').hidden = $('idk').hidden = $('ans').hidden = true; $('next').hidden = false;
+      $('next').textContent = i + 1 < qs.length ? 'Question suivante' : 'Voir mon résultat';
+    } else { lock(false); $('idk').disabled = true; $('ans').value = ''; }
+  } catch (error) { fail(error); lock(false); }
+}
+$('send').onclick = () => { const answer = $('ans').value.trim(); if (answer) grade(answer); };
+$('idk').onclick = () => grade('Je ne sais pas');
+$('next').onclick = () => {
+  if (++i < qs.length) return ask();
+  const percent = Math.round(points / qs.length * 100);
+  $('quiz').hidden = true; $('end').hidden = false; setNavVisible(false); $('quizCounter').textContent = 'Chapitre terminé';
+  $('score').textContent = `${percent} %`;
+  $('bilan').textContent = weak.length ? `À revoir : ${weak.join(' / ')}` : 'Aucune question à revoir.';
+  db.from('results').insert({ score: percent, weak: weak.join(' / ') }).then(({ error }) => error && console.error('result_save_failed', error.message));
+  say(`Ta compréhension est de ${percent} pour cent. ${percent >= 80 ? 'Je suis fière de toi !' : percent >= 50 ? 'C’est un bon début, continuons.' : 'On reprend les notions ensemble.'}`, percent >= 50 ? 'happy' : 'angry');
+};
