@@ -6,6 +6,17 @@ const courseCache = new Map();
 let accountWallet = null, pendingStart = null, pendingOrderKey = null, sessionProfileSnapshot = {};
 
 function mood(value) { $('app').className = value; }
+const VOICE_EMOTIONS = ['neutre', 'encouragement', 'fierte', 'surprise', 'colere'];
+function validEmotion(value) { return VOICE_EMOTIONS.includes(value) ? value : 'neutre'; }
+function expressionToEmotion(expression) {
+  if (VOICE_EMOTIONS.includes(expression)) return expression;
+  if (expression === 'happy') return 'fierte';
+  if (expression === 'angry') return 'colere';
+  return 'neutre';
+}
+function emotionMood(emotion) {
+  return { fierte: 'happy', encouragement: 'happy', surprise: 'surprised', colere: 'angry' }[emotion] || '';
+}
 function setVoiceStatus(text, state = 'disconnected') {
   $('voiceStatus').textContent = text;
   $('voiceDot').className = `voice-indicator ${state}`;
@@ -16,13 +27,14 @@ function say(text, expression = '') {
     if (feedback) { feedback.textContent = String(text); feedback.hidden = false; }
     return;
   }
-  mood(expression);
+  const emotion = expressionToEmotion(expression);
+  mood(emotionMood(emotion) || expression);
   $('cap').textContent = '';
   String(text).split(' ').forEach((word, index) => {
     const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
     element.textContent = `${word} `; $('cap').append(element);
   });
-  if (voice) voiceAgent.speak(text).catch(error => {
+  if (voice) voiceAgent.speak(text, emotion).catch(error => {
     console.error('voice_speech_failed', String(error?.message || error));
     setVoiceStatus('Connexion vocale nécessaire', 'error');
   });
@@ -400,20 +412,21 @@ class DeepgramVoice {
     $('app').classList.remove('talk');
   }
   clearAudio() { this.requestId++; this.stopPlayback(); window.speechSynthesis?.cancel(); }
-  async speak(text) {
+  async speak(text, emotion = 'neutre') {
     if (!voice || !String(text || '').trim()) return;
     const requestId = ++this.requestId; this.stopPlayback();
     const profile = currentProfile();
-    if (!['Français', 'English'].includes(profile.language)) return this.speakWithBrowser(text, profile.language);
+    const voiceEmotion = validEmotion(emotion);
+    if (!['Français', 'English'].includes(profile.language)) return this.speakWithBrowser(text, profile.language, voiceEmotion);
     try {
       const { data } = await db.auth.getSession(); if (!data.session) throw new Error('auth');
       const response = await fetch('/api/deepgram-speak', {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader(data.session) },
-        body: JSON.stringify({ text: String(text).slice(0, 3000), language: profile.language })
+        body: JSON.stringify({ text: String(text).slice(0, 3000), language: profile.language, emotion: voiceEmotion })
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({}));
-        if (result.error === 'voice_language_unsupported') return this.speakWithBrowser(text, profile.language);
+        if (result.error === 'voice_language_unsupported') return this.speakWithBrowser(text, profile.language, voiceEmotion);
         throw new Error(result.error || 'deepgram_tts');
       }
       const buffer = await response.arrayBuffer();
@@ -432,12 +445,14 @@ class DeepgramVoice {
       }
     }
   }
-  speakWithBrowser(text, language) {
+  speakWithBrowser(text, language, emotion = 'neutre') {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       setVoiceStatus('La voix Deepgram ne prend pas en charge cette langue.', 'error'); return;
     }
     const utterance = new SpeechSynthesisUtterance(String(text).slice(0, 3000));
     utterance.lang = ({ العربية: 'ar', Wolof: 'wo-SN' })[language] || language;
+    const delivery = { neutre: { pitch: 1, rate: 1 }, encouragement: { pitch: 1.08, rate: 1.02 }, fierte: { pitch: 1.18, rate: 1.05 }, surprise: { pitch: 1.32, rate: 1.1 }, colere: { pitch: 0.88, rate: 1.14 } }[validEmotion(emotion)];
+    utterance.pitch = delivery.pitch; utterance.rate = delivery.rate;
     utterance.onstart = () => setVoiceStatus('Voix du navigateur · Deepgram ne prend pas encore en charge cette langue.', 'connected');
     utterance.onerror = () => setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error');
     window.speechSynthesis.cancel(); window.speechSynthesis.speak(utterance);
@@ -689,7 +704,9 @@ async function grade(answer) {
   try {
     const result = parse(await ai({ action: 'grade', mode: sessionMode, course, level, q: question.q, a: question.a, source: question.source || '', answer, last: tries > 0, profile: sessionProfileSnapshot }));
     if (signedInUser?.id !== userId || sessionId !== gradedSessionId) return;
-    const correct = result.correct === true; say(String(result.message), correct ? 'happy' : 'angry');
+    const correct = result.correct === true;
+    const emotion = VOICE_EMOTIONS.includes(result.emotion) ? result.emotion : (correct ? (tries ? 'encouragement' : 'fierte') : (tries > 0 ? 'colere' : 'surprise'));
+    say(String(result.message), emotion);
     if (correct) points += tries ? 0.5 : 1; else tries++;
     qs[i] = { ...question, last_answer: answer, correct, tries };
     if (correct || tries > 1) {
@@ -717,5 +734,5 @@ $('next').onclick = async () => {
   $('score').textContent = `${percent} %`;
   $('bilan').textContent = weak.length ? `À revoir : ${weak.join(' / ')}` : 'Aucune question à revoir.';
   db.from('results').insert({ user_id: userId, score: percent, weak: weak.join(' / ') }).then(({ error }) => error && console.error('result_save_failed', error.message));
-  say(`Ta compréhension est de ${percent} pour cent. ${percent >= 80 ? 'Je suis fière de toi !' : percent >= 50 ? 'C’est un bon début, continuons.' : 'On reprend les notions ensemble.'}`, percent >= 50 ? 'happy' : 'angry');
+  say(`Ta compréhension est de ${percent} pour cent. ${percent >= 80 ? 'Je suis fière de toi !' : percent >= 50 ? 'C’est un bon début, continuons.' : 'On reprend les notions ensemble.'}`, percent >= 80 ? 'fierte' : 'encouragement');
 };

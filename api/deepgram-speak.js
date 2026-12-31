@@ -2,6 +2,17 @@ const json = (res, status, body) => res.status(status).json(body);
 const bearer = req => req.headers.authorization && /^Bearer\s+\S+/i.test(req.headers.authorization) ? req.headers.authorization : '';
 const MAX_TEXT_CHARS = 3000;
 const VOICES = { Français: 'flux-yasmine-fr', English: 'flux-hannah-en' };
+// Sentiment demandé par le client -> réglages Flux (expressivity -2..2, speed par pas de 0.05).
+// Deepgram n'a pas de paramètre « colère » : on combine registre animé et débit plus rapide/posé
+// pour que la réaction s'entende, sans dépasser les plages sûres (français : speed 0.85..1.15).
+const EMOTIONS = {
+  neutre: { expressivity: 0, speed: 0.95 },
+  encouragement: { expressivity: 1, speed: 0.95 },
+  fierte: { expressivity: 2, speed: 1.0 },
+  surprise: { expressivity: 2, speed: 1.05 },
+  colere: { expressivity: 2, speed: 1.1 }
+};
+const voiceSettings = emotion => EMOTIONS[String(emotion || '').trim().toLowerCase()] || EMOTIONS.neutre;
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'method' });
@@ -23,8 +34,9 @@ module.exports = async function handler(req, res) {
   const language = String(req.body?.language || 'Français').slice(0, 40);
   const model = VOICES[language];
   if (!model) return json(res, 422, { error: 'voice_language_unsupported' });
+  const { expressivity, speed } = voiceSettings(req.body?.emotion);
 
-  const params = new URLSearchParams({ model, encoding: 'mp3', speed: '0.95', expressivity: '1', mip_opt_out: 'true' });
+  const params = new URLSearchParams({ model, encoding: 'mp3', speed: String(speed), expressivity: String(expressivity), mip_opt_out: 'true' });
   let upstream;
   try {
     upstream = await fetch(`https://api.deepgram.com/v2/speak?${params}`, {

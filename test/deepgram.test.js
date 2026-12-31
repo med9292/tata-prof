@@ -68,7 +68,8 @@ test('synthétise en français avec la voix Deepgram Flux Yasmine', async () => 
   assert.equal(res.headers['Content-Type'], 'audio/mpeg');
   assert.match(upstreamUrl, /\/v2\/speak\?/);
   assert.match(upstreamUrl, /model=flux-yasmine-fr/);
-  assert.match(upstreamUrl, /expressivity=1/);
+  assert.match(upstreamUrl, /expressivity=0/);
+  assert.match(upstreamUrl, /speed=0\.95/);
   assert.equal(upstreamOptions.headers.Authorization, 'Token deepgram-test-secret');
   assert.deepEqual(JSON.parse(upstreamOptions.body), { text: 'Bonjour Abdou, commençons.' });
 });
@@ -79,4 +80,22 @@ test('refuse une synthèse avec une langue hors des voix configurées', async ()
   await speak(appRequest({ text: 'مرحبا', language: 'العربية' }), res);
   assert.equal(res.statusCode, 422);
   assert.deepEqual(res.body, { error: 'voice_language_unsupported' });
+});
+
+test('chaque sentiment produit une prosodie Deepgram distincte et sûre', async () => {
+  setupEnv();
+  const seen = [];
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith('https://api.deepgram.com/')) { seen.push(String(url)); return response(200, {}, { 'content-type': 'audio/mpeg' }); }
+    return setupSupabase(url);
+  };
+  for (const emotion of ['encouragement', 'fierte', 'surprise', 'colere', 'colère', 'inconnue']) {
+    const res = result();
+    await speak(appRequest({ text: 'Pardon ?! Qu\'est-ce que tu viens de dire ?', language: 'Français', emotion }), res);
+    assert.equal(res.statusCode, 200, emotion);
+  }
+  const params = seen.map(u => new URLSearchParams(u.split('?')[1]));
+  assert.deepEqual(params.map(p => [p.get('expressivity'), p.get('speed')]), [
+    ['1', '0.95'], ['2', '1'], ['2', '1.05'], ['2', '1.1'], ['0', '0.95'], ['0', '0.95']
+  ]);
 });

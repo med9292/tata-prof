@@ -39,6 +39,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 @keyframes pulse{to{box-shadow:0 0 0 13px #b9812e30,0 15px 38px #4b172c30}}
 #app.happy .ring{border-color:var(--success)}
 #app.angry .ring{border-color:var(--danger)}
+#app.surprised .ring{border-color:var(--gold);box-shadow:0 0 0 7px #b9812e33,0 10px 32px #4b172c26}
 #cap{min-height:32px;margin:4px auto 12px;color:var(--burgundy);font-size:17px;font-weight:700;text-align:center}
 #cap b{color:var(--gold)}
 h1,h2,p{margin-top:0}

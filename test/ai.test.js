@@ -87,6 +87,9 @@ test('génère un mini-cours avec Groq, JSON structuré et authentification serv
   assert.match(sentRequests[1].body.messages[1].content, /Classe: Terminale/);
   assert.match(sentRequests[1].body.messages[1].content, /Filière \/ spécialité: Série S/);
   assert.match(sentRequests[1].body.messages[1].content, /https:\/\/example\.edu\/photosynthesis/);
+  assert.match(sentRequests[1].body.messages[0].content, /PERSONNALITÉ — PROFESSEUR EXPRESSIF/);
+  assert.match(sentRequests[1].body.messages[0].content, /jamais insulter, humilier/);
+  assert.match(sentRequests[1].body.messages[0].content, /s'entendent réellement dans la voix/);
 });
 
 test('envoie une image au modèle vision sans exposer la clé dans la réponse', async () => {
@@ -198,4 +201,28 @@ test('refuse les requêtes sans session Supabase valide', async () => {
   await aiHandler({ method: 'POST', headers: {}, body: { action: 'topic', topic: 'algèbre' } }, res);
   assert.equal(res.statusCode, 401);
   assert.deepEqual(res.body, { error: 'auth' });
+});
+
+test('la correction renvoie un sentiment contrôlé pour piloter la voix', async () => {
+  setupEnv();
+  let sentBody;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith('https://api.groq.com/')) {
+      sentBody = JSON.parse(options.body);
+      return response(200, { choices: [{ message: { content: JSON.stringify({ correct: false, message: "Pardon ?! Huit fois sept, tu me sors 54 ?! Réfléchis : sept fois huit, c'est quoi ?", emotion: 'surprise' }) } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'grade', mode: 'topic', course: 'Huit fois sept font cinquante-six.', q: 'Combien font 8 x 7 ?', a: '56', answer: '54', profile: { display_name: 'Mohamed', gender: 'homme', language: 'Français' } }), res);
+  assert.equal(res.statusCode, 200);
+  const parsed = JSON.parse(res.body.text);
+  assert.equal(parsed.correct, false);
+  assert.equal(parsed.emotion, 'surprise');
+  const schema = sentBody.response_format.json_schema.schema;
+  assert.deepEqual(schema.required, ['correct', 'message', 'emotion']);
+  assert.deepEqual(schema.properties.emotion.enum, ['neutre', 'encouragement', 'fierte', 'surprise', 'colere']);
+  assert.match(sentBody.messages[1].content, /champ emotion/);
+  assert.match(sentBody.messages[0].content, /Ne réponds jamais par le plat/);
 });
