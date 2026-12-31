@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const aiHandler = require('../api/ai');
 
-const ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'GROQ_VISION_MODEL', 'GROQ_REASONING_EFFORT'];
+const ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'GROQ_VISION_MODEL', 'GROQ_REASONING_EFFORT', 'GROQ_SEARCH_MODEL'];
 const originalEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
 const originalFetch = global.fetch;
 
@@ -47,11 +47,13 @@ test.afterEach(() => {
 
 test('génère un mini-cours avec Groq, JSON structuré et authentification serveur', async () => {
   setupEnv();
-  let sentRequest;
+  const sentRequests = [];
   global.fetch = async (url, options = {}) => {
     const target = String(url);
     if (target.startsWith('https://api.groq.com/')) {
-      sentRequest = { url: target, headers: options.headers, body: JSON.parse(options.body) };
+      const sentRequest = { url: target, headers: options.headers, body: JSON.parse(options.body) };
+      sentRequests.push(sentRequest);
+      if (sentRequest.body.tools) return response(200, { choices: [{ message: { content: 'Faits vérifiés. Sources consultées : https://example.edu/photosynthesis et https://example.org/biology' } }] });
       const generated = {
         lesson: 'La photosynthèse transforme la lumière en énergie chimique.',
         questions: Array.from({ length: 10 }, (_, index) => ({ q: `Question ${index + 1}`, a: 'Réponse attendue', source: '' }))
@@ -65,16 +67,21 @@ test('génère un mini-cours avec Groq, JSON structuré et authentification serv
 
   assert.equal(res.statusCode, 200);
   assert.equal(JSON.parse(res.body.text).questions.length, 10);
-  assert.equal(sentRequest.url, 'https://api.groq.com/openai/v1/chat/completions');
-  assert.equal(sentRequest.body.model, 'openai/gpt-oss-120b');
-  assert.equal(sentRequest.body.response_format.type, 'json_schema');
-  assert.equal(sentRequest.body.reasoning_effort, 'medium');
-  assert.equal(sentRequest.headers.Authorization, 'Bearer groq-test-secret');
-  assert.doesNotMatch(sentRequest.body.messages[0].content, /Langue préférée/);
-  assert.match(sentRequest.body.messages[1].content, /Prénom à employer: Abdou/);
-  assert.match(sentRequest.body.messages[1].content, /Langue préférée: Français/);
-  assert.match(sentRequest.body.messages[1].content, /Classe: Terminale/);
-  assert.match(sentRequest.body.messages[1].content, /Filière \/ spécialité: Série S/);
+  assert.equal(sentRequests.length, 2);
+  assert.equal(sentRequests[0].body.model, 'openai/gpt-oss-120b');
+  assert.deepEqual(sentRequests[0].body.tools, [{ type: 'browser_search' }]);
+  assert.equal(sentRequests[0].body.tool_choice, 'required');
+  assert.equal(sentRequests[1].url, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(sentRequests[1].body.model, 'openai/gpt-oss-120b');
+  assert.equal(sentRequests[1].body.response_format.type, 'json_schema');
+  assert.equal(sentRequests[1].body.reasoning_effort, 'medium');
+  assert.equal(sentRequests[1].headers.Authorization, 'Bearer groq-test-secret');
+  assert.doesNotMatch(sentRequests[1].body.messages[0].content, /Langue préférée/);
+  assert.match(sentRequests[1].body.messages[1].content, /Prénom à employer: Abdou/);
+  assert.match(sentRequests[1].body.messages[1].content, /Langue préférée: Français/);
+  assert.match(sentRequests[1].body.messages[1].content, /Classe: Terminale/);
+  assert.match(sentRequests[1].body.messages[1].content, /Filière \/ spécialité: Série S/);
+  assert.match(sentRequests[1].body.messages[1].content, /https:\/\/example\.edu\/photosynthesis/);
 });
 
 test('envoie une image au modèle vision sans exposer la clé dans la réponse', async () => {

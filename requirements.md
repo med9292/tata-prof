@@ -7,6 +7,7 @@
 - Adopter le profil de l’élève (langue, pays/programme, niveau, classe et filière) pour personnaliser les explications; les préférences sont pour le moment mémorisées localement par compte et appareil.
 - Conserver l’avatar Tata Prof et les couleurs bordeaux/doré, avec une interface mobile lisible et accessible.
 - Fournir les rubriques Accueil, Mes cours, Progression et Profil avec navigation basse sur mobile.
-- Conserver le flux vocal Gemini Live existant jusqu’à l’intégration d’un service vocal dédié, afficher l’état réel de la connexion et permettre d’interrompre l’écoute.
+- Utiliser Deepgram côté serveur pour transcrire la réponse orale de l’élève dans le quiz avec détection automatique de langue; laisser l’élève relire la transcription avant l’envoi.
+- Lire les réponses de Tata Prof via Deepgram Flux, notamment la voix française `flux-yasmine-fr`; conserver un repli vocal du navigateur pour les langues non couvertes par une voix Deepgram sélectionnée.
 - Préserver le manifeste, le service worker, les icônes et la compatibilité de déploiement Vercel.
-- Ajouter la synchronisation complète des profils, la reprise exacte des séances et la migration du flux vocal après rétablissement de l’accès au projet Supabase et validation des fournisseurs choisis.
+- Utiliser Groq Vision pour les photos et pages PDF scannées, et la recherche Web Groq pour les séances par thème; garder les clés Groq et Deepgram exclusivement dans les variables protégées serveur.

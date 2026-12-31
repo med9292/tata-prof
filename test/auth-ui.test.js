@@ -46,6 +46,18 @@ test('le démarrage requiert prénom, niveau, classe et filière enregistrés da
   assert.doesNotMatch(app, /\$\('level'\)/);
 });
 
+test('la dictée élève est dans le quiz et la sortie vocale utilise Deepgram, pas Gemini Live', () => {
+  const quizStart = html.indexOf('<section id="quiz"');
+  const quizEnd = html.indexOf('</section>', quizStart);
+  const quiz = html.slice(quizStart, quizEnd);
+  assert.match(quiz, /<button id="answerVoice"[^>]*>Dicter ma réponse<\/button>/);
+  assert.doesNotMatch(html.slice(html.indexOf('<section id="home"'), html.indexOf('</section>', html.indexOf('<section id="home"'))), /answerVoice|Parler à Tata Prof/);
+  assert.match(app, /class DeepgramVoice/);
+  assert.match(app, /\/api\/deepgram-speak/);
+  assert.match(app, /\/api\/deepgram-transcribe/);
+  assert.doesNotMatch(app, /GeminiVoice|\/api\/live-token|generativelanguage\.googleapis/);
+});
+
 test('profil, cours et progression sont chargés ou écrits avec l’identifiant du compte', () => {
   assert.match(app, /tata-prof-profile:\$\{userId\}/);
   assert.match(app, /const QUESTION_COUNT = 10/);

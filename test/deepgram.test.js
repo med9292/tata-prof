@@ -1,0 +1,82 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const EventEmitter = require('node:events');
+const transcribe = require('../api/deepgram-transcribe');
+const speak = require('../api/deepgram-speak');
+
+const ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'DEEPGRAM_API_KEY'];
+const originalEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
+const originalFetch = global.fetch;
+function response(status, value, headers = {}) {
+  return { ok: status >= 200 && status < 300, status, headers: { get: key => headers[key.toLowerCase()] || null }, json: async () => value, arrayBuffer: async () => Buffer.from('mp3-data') };
+}
+function result() {
+  return { statusCode: 200, body: undefined, headers: {}, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; }, setHeader(key, value) { this.headers[key] = value; }, send(value) { this.body = value; return this; } };
+}
+function setupEnv() {
+  process.env.SUPABASE_URL = 'https://supabase.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'public-test-key';
+  process.env.DEEPGRAM_API_KEY = 'deepgram-test-secret';
+}
+function appRequest(body = {}, headers = {}) { return { method: 'POST', headers: { authorization: 'Bearer student-session', ...headers }, body }; }
+async function setupSupabase(url) {
+  const target = String(url);
+  if (target.includes('/auth/v1/user')) return response(200, { id: 'student-1' });
+  if (target.includes('/consume_quota')) return response(200, true);
+  throw new Error(`Unexpected fetch: ${target}`);
+}
+test.afterEach(() => {
+  global.fetch = originalFetch;
+  for (const key of ENV_KEYS) {
+    if (originalEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = originalEnv[key];
+  }
+});
+
+test('transcrit la dictée par Deepgram avec détection automatique de langue', async () => {
+  setupEnv(); let upstreamUrl, upstreamOptions;
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith('https://api.deepgram.com/')) {
+      upstreamUrl = String(url); upstreamOptions = options;
+      return response(200, { results: { channels: [{ detected_language: 'fr', alternatives: [{ transcript: 'La photosynthèse transforme la lumière.' }] }] } });
+    }
+    return setupSupabase(url);
+  };
+  const req = new EventEmitter(); req.method = 'POST'; req.headers = { authorization: 'Bearer student-session', 'content-type': 'audio/webm;codecs=opus', 'content-length': '5' };
+  const res = result(); const pending = transcribe(req, res);
+  setImmediate(() => { req.emit('data', Buffer.from('audio')); req.emit('end'); });
+  await pending;
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.text, 'La photosynthèse transforme la lumière.');
+  assert.equal(res.body.detectedLanguage, 'fr');
+  assert.match(upstreamUrl, /model=nova-3-general/);
+  assert.match(upstreamUrl, /detect_language=true/);
+  assert.equal(upstreamOptions.headers.Authorization, 'Token deepgram-test-secret');
+  assert.equal(upstreamOptions.headers['Content-Type'], 'audio/webm;codecs=opus');
+});
+
+test('synthétise en français avec la voix Deepgram Flux Yasmine', async () => {
+  setupEnv(); let upstreamUrl, upstreamOptions;
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith('https://api.deepgram.com/')) { upstreamUrl = String(url); upstreamOptions = options; return response(200, {}, { 'content-type': 'audio/mpeg' }); }
+    return setupSupabase(url);
+  };
+  const res = result();
+  await speak(appRequest({ text: 'Bonjour Abdou, commençons.', language: 'Français' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.toString(), 'mp3-data');
+  assert.equal(res.headers['Content-Type'], 'audio/mpeg');
+  assert.match(upstreamUrl, /\/v2\/speak\?/);
+  assert.match(upstreamUrl, /model=flux-yasmine-fr/);
+  assert.match(upstreamUrl, /expressivity=1/);
+  assert.equal(upstreamOptions.headers.Authorization, 'Token deepgram-test-secret');
+  assert.deepEqual(JSON.parse(upstreamOptions.body), { text: 'Bonjour Abdou, commençons.' });
+});
+
+test('refuse une synthèse avec une langue hors des voix configurées', async () => {
+  setupEnv(); global.fetch = setupSupabase;
+  const res = result();
+  await speak(appRequest({ text: 'مرحبا', language: 'العربية' }), res);
+  assert.equal(res.statusCode, 422);
+  assert.deepEqual(res.body, { error: 'voice_language_unsupported' });
+});

@@ -373,115 +373,102 @@ function pcm16(input) {
   for (let index = 0; index < input.length; index++) output[index] = Math.max(-1, Math.min(1, input[index])) * 0x7fff;
   return new Uint8Array(output.buffer);
 }
-class GeminiVoice {
-  constructor() {
-    this.ws = null; this.ready = null; this.audio = null; this.nextTime = 0; this.sources = new Set();
-    this.listening = false; this.speaking = false; this.lastSpeech = 0; this.preRoll = []; this.inputText = ''; this.outputText = '';
-  }
+class DeepgramVoice {
+  constructor() { this.audio = null; this.source = null; this.requestId = 0; this.recorder = null; this.stream = null; this.chunks = []; }
   unlockAudio() {
-    try { if (!this.audio) this.audio = new AudioContext({ sampleRate: 24000 }); if (this.audio.state === 'suspended') this.audio.resume().catch(() => {}); }
-    catch (error) { console.warn('audio_context_unavailable', String(error?.message || error)); }
+    try {
+      if (!this.audio) this.audio = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.audio.state === 'suspended') this.audio.resume().catch(() => {});
+    } catch (error) { console.warn('audio_context_unavailable', String(error?.message || error)); }
   }
-  async connect() {
-    if (this.ws?.readyState === 1) return;
-    if (this.ready) return this.ready;
-    this.ready = (async () => {
-      setVoiceStatus('Connexion à la voix naturelle…', 'listening');
+  stopPlayback() {
+    if (this.source) { try { this.source.stop(); } catch {} this.source = null; }
+    $('app').classList.remove('talk');
+  }
+  clearAudio() { this.requestId++; this.stopPlayback(); window.speechSynthesis?.cancel(); }
+  async speak(text) {
+    if (!voice || !String(text || '').trim()) return;
+    const requestId = ++this.requestId; this.stopPlayback();
+    const profile = currentProfile();
+    if (!['Français', 'English'].includes(profile.language)) return this.speakWithBrowser(text, profile.language);
+    try {
       const { data } = await db.auth.getSession(); if (!data.session) throw new Error('auth');
-      const profile = currentProfile();
-      const response = await fetch('/api/live-token', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader(data.session) }, body: JSON.stringify({ profile }) });
-      const result = await response.json(); if (!response.ok) throw new Error(result.error || 'live_token');
-      await new Promise((resolve, reject) => {
-        const ws = new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(result.token)}`);
-        this.ws = ws;
-        const timer = setTimeout(() => reject(new Error('live_timeout')), 10000);
-        ws.onopen = () => ws.send(JSON.stringify({ setup: {
-          model: 'models/gemini-live-1',
-          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }, ...(result.languageCode ? { languageCode: result.languageCode } : {}) } },
-          outputAudioTranscription: {}, inputAudioTranscription: {}, realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
-          systemInstruction: { parts: [{ text: result.systemInstruction }] },
-          contextWindowCompression: { triggerTokens: '20000', slidingWindow: { targetTokens: '6000' } }
-        } }));
-        ws.onmessage = event => {
-          const message = JSON.parse(event.data);
-          if (message.error) { clearTimeout(timer); reject(new Error(message.error.message || 'live_api_error')); ws.close(); return; }
-          if (message.setupComplete) { clearTimeout(timer); setVoiceStatus('Voix prête · connectée', 'connected'); resolve(); }
-          this.receive(message);
-        };
-        ws.onerror = () => { clearTimeout(timer); reject(new Error('live_socket')); };
-        ws.onclose = () => { this.ws = null; this.ready = null; if (voice) setVoiceStatus('Voix non connectée', 'disconnected'); };
+      const response = await fetch('/api/deepgram-speak', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader(data.session) },
+        body: JSON.stringify({ text: String(text).slice(0, 3000), language: profile.language })
       });
-    })();
-    try { await this.ready; } catch (error) { this.ready = null; throw error; }
-    return this.ready;
-  }
-  receive(message) {
-    const content = message.serverContent || {};
-    if (content.inputTranscription?.text) this.inputText += content.inputTranscription.text;
-    if (content.outputTranscription?.text) { this.outputText += content.outputTranscription.text; setVoiceStatus('Tata Prof répond à voix haute…', 'connected'); }
-    for (const part of content.modelTurn?.parts || []) if (part.inlineData?.data) this.play(part.inlineData.data);
-    if (content.interrupted) this.clearAudio();
-    if (content.turnComplete) {
-      if (this.inputText) remember(this.inputText, this.outputText);
-      this.inputText = ''; this.outputText = '';
-      setVoiceStatus(this.listening ? 'Écoute… parle naturellement' : 'Voix prête · connectée', this.listening ? 'listening' : 'connected');
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        if (result.error === 'voice_language_unsupported') return this.speakWithBrowser(text, profile.language);
+        throw new Error(result.error || 'deepgram_tts');
+      }
+      const buffer = await response.arrayBuffer();
+      if (requestId !== this.requestId || !voice) return;
+      this.unlockAudio(); if (!this.audio) throw new Error('audio_context_unavailable');
+      const decoded = await this.audio.decodeAudioData(buffer);
+      if (requestId !== this.requestId || !voice) return;
+      const source = this.audio.createBufferSource(); source.buffer = decoded; source.connect(this.audio.destination);
+      source.onended = () => { if (this.source === source) this.stopPlayback(); };
+      this.source = source; source.start(); $('app').classList.add('talk');
+      setVoiceStatus(`Voix Deepgram ${profile.language === 'Français' ? 'Flux · Yasmine' : 'Flux · Hannah'} active`, 'connected');
+    } catch (error) {
+      if (requestId === this.requestId) {
+        console.error('deepgram_tts_failed', String(error?.message || error));
+        setVoiceStatus('Voix Deepgram indisponible; le texte reste affiché.', 'error');
+      }
     }
   }
-  send(message) { if (this.ws?.readyState !== 1) return false; this.ws.send(JSON.stringify(message)); return true; }
-  async speak(text) {
-    if (!voice) return;
-    await this.connect(); setVoiceStatus('Tata Prof répond à voix haute…', 'connected');
-    if (!this.send({ realtimeInput: { text } })) throw new Error('live_socket_closed');
-  }
-  play(base64) {
-    this.unlockAudio(); if (!this.audio) return;
-    const raw = Uint8Array.from(atob(base64), character => character.charCodeAt(0)); if (raw.length <= 4) return;
-    const pcm = new Int16Array(raw.buffer, raw.byteOffset, Math.floor(raw.byteLength / 2));
-    const buffer = this.audio.createBuffer(1, pcm.length, 24000), channel = buffer.getChannelData(0);
-    for (let index = 0; index < pcm.length; index++) channel[index] = pcm[index] / 32768;
-    const source = this.audio.createBufferSource(); source.buffer = buffer; source.connect(this.audio.destination);
-    const start = Math.max(this.nextTime, this.audio.currentTime); source.start(start); this.nextTime = start + buffer.duration;
-    this.sources.add(source); source.onended = () => this.sources.delete(source); $('app').classList.add('talk');
-  }
-  clearAudio() {
-    for (const source of this.sources) { try { source.stop(); } catch {} }
-    this.sources.clear(); this.nextTime = 0; $('app').classList.remove('talk');
+  speakWithBrowser(text, language) {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      setVoiceStatus('La voix Deepgram ne prend pas en charge cette langue.', 'error'); return;
+    }
+    const utterance = new SpeechSynthesisUtterance(String(text).slice(0, 3000));
+    utterance.lang = ({ العربية: 'ar', Wolof: 'wo-SN' })[language] || language;
+    utterance.onstart = () => setVoiceStatus('Voix du navigateur · Deepgram ne prend pas encore en charge cette langue.', 'connected');
+    utterance.onerror = () => setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error');
+    window.speechSynthesis.cancel(); window.speechSynthesis.speak(utterance);
   }
   async startListening() {
-    this.unlockAudio(); await this.connect(); if (this.listening) return;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const source = this.audio.createMediaStreamSource(stream), processor = this.audio.createScriptProcessor(2048, 1, 1), mute = this.audio.createGain();
-    mute.gain.value = 0; source.connect(processor); processor.connect(mute); mute.connect(this.audio.destination);
-    this.stream = stream; this.processor = processor; this.listening = true; this.speaking = false; this.preRoll = []; this.inputText = ''; this.outputText = '';
-    setVoiceStatus('Écoute… parle naturellement', 'listening');
-    processor.onaudioprocess = event => {
-      if (!this.listening) return;
-      const frame = event.inputBuffer.getChannelData(0), pcm = pcm16(downsample(frame, this.audio.sampleRate, 16000));
-      let energy = 0; for (const value of frame) energy += value * value;
-      const rms = Math.sqrt(energy / Math.max(1, frame.length)), now = performance.now(), chunk = { data: bytesToBase64(pcm), rms };
-      if (!this.speaking) {
-        this.preRoll.push(chunk); if (this.preRoll.length > 6) this.preRoll.shift();
-        if (rms > 0.018) {
-          this.send({ realtimeInput: { activityStart: {} } });
-          for (const recent of this.preRoll) this.send({ realtimeInput: { audio: { data: recent.data, mimeType: 'audio/pcm;rate=16000' } } });
-          this.speaking = true; this.lastSpeech = now; setVoiceStatus('Je t’écoute…', 'listening');
-        }
-      } else if (rms > 0.012) {
-        this.send({ realtimeInput: { audio: { data: chunk.data, mimeType: 'audio/pcm;rate=16000' } } }); this.lastSpeech = now;
-      } else if (now - this.lastSpeech >= 650) {
-        this.send({ realtimeInput: { activityEnd: {} } }); this.speaking = false; setVoiceStatus('Tata Prof réfléchit…', 'connected');
-      }
+    if (this.recorder?.state === 'recording') { this.recorder.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('microphone_unavailable');
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
+    this.recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined); this.chunks = [];
+    const recorder = this.recorder;
+    recorder.ondataavailable = event => { if (event.data?.size) this.chunks.push(event.data); };
+    recorder.onstop = async () => {
+      const blob = new Blob(this.chunks, { type: recorder.mimeType || 'audio/webm' });
+      this.stream?.getTracks().forEach(track => track.stop()); this.stream = null; this.recorder = null; this.chunks = [];
+      $('answerVoice').disabled = true; $('answerVoice').textContent = 'Transcription…';
+      setVoiceStatus('Transcription Deepgram avec détection de langue…', 'listening');
+      try {
+        if (!blob.size) throw new Error('empty_audio');
+        const { data } = await db.auth.getSession(); if (!data.session) throw new Error('auth');
+        const response = await fetch('/api/deepgram-transcribe', {
+          method: 'POST', headers: { ...authHeader(data.session), 'Content-Type': blob.type || 'audio/webm' }, body: blob
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'deepgram_stt');
+        if (!result.text) { setVoiceStatus('Je n’ai pas reconnu de mots. Réessaie en parlant plus près du micro.', 'error'); return; }
+        const answer = $('ans'); answer.value = `${answer.value.trim()}${answer.value.trim() ? ' ' : ''}${result.text}`; answer.focus();
+        const language = result.detectedLanguage ? ` · langue détectée : ${result.detectedLanguage}` : '';
+        setVoiceStatus(`Transcription Deepgram prête${language}. Relis-la puis appuie sur « Répondre ».`, 'connected');
+      } catch (error) {
+        console.error('deepgram_stt_failed', String(error?.message || error));
+        setVoiceStatus('Transcription indisponible. Vérifie le micro et réessaie.', 'error');
+      } finally { $('answerVoice').disabled = false; $('answerVoice').textContent = 'Dicter ma réponse'; }
     };
+    recorder.start(); $('answerVoice').textContent = 'Arrêter la dictée';
+    setVoiceStatus('Écoute… appuie sur « Arrêter la dictée » quand tu as fini.', 'listening');
   }
-  stopListening() {
-    if (!this.listening) return;
-    if (this.speaking) this.send({ realtimeInput: { activityEnd: {} } });
-    this.listening = false; this.speaking = false; this.processor?.disconnect(); this.stream?.getTracks().forEach(track => track.stop());
-    this.processor = null; this.stream = null;
-    setVoiceStatus(this.ws?.readyState === 1 ? 'Voix prête · connectée' : 'Voix non connectée', this.ws?.readyState === 1 ? 'connected' : 'disconnected');
+  stopListening() { if (this.recorder?.state === 'recording') this.recorder.stop(); }
+  cancelListening() {
+    const recorder = this.recorder;
+    if (recorder) { recorder.onstop = null; if (recorder.state !== 'inactive') recorder.stop(); }
+    this.stream?.getTracks().forEach(track => track.stop()); this.stream = null; this.recorder = null; this.chunks = [];
   }
 }
-const voiceAgent = new GeminiVoice();
+const voiceAgent = new DeepgramVoice();
 
 function authMessage(error, method) {
   const message = String(error?.message || '').toLowerCase();
@@ -514,7 +501,7 @@ let authMode = 'signInWithPassword';
 $('authForm').onsubmit = event => { event.preventDefault(); if (voice) voiceAgent.unlockAudio(); auth(authMode); };
 $('showSignup').onclick = () => { authMode = 'signUp'; setAuthMode(authMode); };
 $('showSignin').onclick = () => { authMode = 'signInWithPassword'; setAuthMode(authMode); };
-$('out').onclick = async () => { voiceAgent.stopListening(); voiceAgent.clearAudio(); await db.auth.signOut(); };
+$('out').onclick = async () => { voiceAgent.cancelListening(); voiceAgent.clearAudio(); await db.auth.signOut(); };
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
 function clearPersonalUi() {
@@ -526,6 +513,7 @@ function clearPersonalUi() {
   $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('topic').value = '';
   $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
+  $('answerVoice').textContent = 'Dicter ma réponse'; $('answerVoice').disabled = false;
   $('lessonText').textContent = ''; $('lessonPanel').open = false; $('lessonPanel').hidden = true;
   $('score').textContent = ''; $('bilan').textContent = ''; $('next').hidden = true;
   $('progressSummary').replaceChildren(); $('resultsList').replaceChildren(); $('coursesList').replaceChildren();
@@ -541,7 +529,7 @@ db.auth.onAuthStateChange((event, session) => {
   const accountChanged = !!previousUserId && !!user && previousUserId !== user.id;
   if (!on || accountChanged) {
     clearPersonalUi();
-    voiceAgent.stopListening(); voiceAgent.clearAudio();
+    voiceAgent.cancelListening(); voiceAgent.clearAudio();
   }
   signedInUser = user;
   $('app').dataset.authState = on ? 'signed-in' : 'signed-out';
@@ -575,7 +563,14 @@ $('again').addEventListener('click', () => {
 });
 $('voice').onclick = () => {
   voice = !voice; $('voice').textContent = voice ? 'Couper la voix' : 'Activer la voix'; $('voice').setAttribute('aria-pressed', String(voice));
-  if (voice) voiceAgent.unlockAudio(); else { voiceAgent.stopListening(); voiceAgent.clearAudio(); setVoiceStatus('Voix coupée', 'disconnected'); }
+  if (voice) voiceAgent.unlockAudio(); else { voiceAgent.clearAudio(); setVoiceStatus('Voix coupée', 'disconnected'); }
+};
+$('answerVoice').onclick = async () => {
+  try { await voiceAgent.startListening(); }
+  catch (error) {
+    console.warn('student_audio_unavailable', String(error?.message || error));
+    setVoiceStatus(error?.name === 'NotAllowedError' ? 'Autorise l’accès au microphone puis réessaie.' : 'Microphone indisponible dans ce navigateur.', 'error');
+  }
 };
 async function toJpeg(file) {
   const bitmap = await createImageBitmap(file), scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
@@ -620,9 +615,9 @@ async function readCourse(userId = signedInUser?.id) {
 $('go').onclick = async () => {
   const userId = signedInUser?.id;
   if (!userId) return;
+  if (voice) voiceAgent.unlockAudio();
   const savedProfile = await saveRequiredProfile(userId);
   if (!savedProfile || signedInUser?.id !== userId) return;
-  if (voice) voiceAgent.unlockAudio();
   if (pendingStart) {
     $('go').disabled = true;
     try { await launchPendingStart(); } catch (error) { if (signedInUser?.id === userId) fail(error); }
