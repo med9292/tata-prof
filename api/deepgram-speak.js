@@ -7,15 +7,20 @@ const MAX_TEXT_CHARS = 3000;
 const VOICES = { Français: 'flux-yasmine-fr' };
 // Sentiment demandé par le client -> réglages Flux (expressivity -2..2, speed par pas de 0.05).
 // Deepgram n'a pas de paramètre « colère » : on combine registre animé et débit plus rapide/posé
-// pour que la réaction s'entende, sans dépasser les plages sûres (français : speed 0.85..1.15).
-// Débit volontairement POSÉ (0.85..0.95) : explication claire, sans précipitation,
-// avec des pauses naturelles portées par la ponctuation (voir prepareSpeechText).
+// pour que la réaction s'entende, sans dépasser les plages sûres (français : speed 0.85..1.15,
+// pas de 0.05 ; expressivity entière -2..2).
+// Réglage « vidéo de référence » (tata Prof impatiente mais bienveillante) :
+// les explications restent POSÉES (neutre/encouragement à 0.9, pauses portées
+// par la ponctuation — voir prepareSpeechText), mais les RÉACTIONS sont plus
+// vives : fierté à 1.0, surprise (« Oh mon Dieu… ») à 1.05, et colere —
+// l'impatience comique (« Mais qu'est-ce que tu révises au juste ? ») — à 1.1,
+// le débit le plus rapide de la plage sûre.
 const EMOTIONS = {
   neutre: { expressivity: 1, speed: 0.9 },
   encouragement: { expressivity: 2, speed: 0.9 },
-  fierte: { expressivity: 2, speed: 0.95 },
-  surprise: { expressivity: 2, speed: 0.95 },
-  colere: { expressivity: 2, speed: 1.0 }
+  fierte: { expressivity: 2, speed: 1.0 },
+  surprise: { expressivity: 2, speed: 1.05 },
+  colere: { expressivity: 2, speed: 1.1 }
 };
 const voiceSettings = emotion => EMOTIONS[String(emotion || '').trim().toLowerCase()] || EMOTIONS.neutre;
 
