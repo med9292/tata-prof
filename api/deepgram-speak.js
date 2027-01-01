@@ -7,7 +7,10 @@ const MAX_TEXT_CHARS = 3000;
 // Voix française : Chloe (accent français de France, catalogue Flux TTS).
 // L'ancienne voix Yasmine avait un accent algérien selon le catalogue
 // officiel Deepgram — remplacée le 2027-01-01 à la demande de l'utilisateur.
-const VOICES = { Français: 'flux-chloe-fr' };
+// Voix française : Brigitte (adulte, chaleureuse, accent canadien au
+// catalogue) — test du 2027-01-01 à la demande de l'utilisateur : Chloe
+// était jugée trop rapide et trop piquante à l'écoute réelle.
+const VOICES = { Français: 'flux-brigitte-fr' };
 // Sentiment demandé par le client -> réglages Flux (expressivity -2..2, speed par pas de 0.05).
 // Deepgram n'a pas de paramètre « colère » : on combine registre animé et débit plus rapide/posé
 // pour que la réaction s'entende, sans dépasser les plages sûres (français : speed 0.85..1.15,
@@ -26,12 +29,18 @@ const VOICES = { Français: 'flux-chloe-fr' };
 // 0.9 à 0.95 (ton relevé, jamais mièvre), surprise et colere restent au
 // maximum sûr (1.1 / 1.15) avec expressivité 2. Le neutre reste posé (0.9)
 // pour les explications et les salutations.
+// Correctif du 2027-01-01 après test réel : Chloe restait rapide et
+// piquante malgré ces réglages, et les réactions ne se distinguaient pas
+// comme prévu. Nouveau palier nettement plus lent, dans la plage sûre
+// française (0.85..1.15) : neutre/encouragement 0.85, fierté 0.9, surprise
+// 0.95, colere 1.0 — l'écart entre explication et réaction reste audible,
+// sans jamais accélérer comme avant.
 const EMOTIONS = {
-  neutre: { expressivity: 1, speed: 0.9 },
-  encouragement: { expressivity: 2, speed: 0.95 },
-  fierte: { expressivity: 2, speed: 1.05 },
-  surprise: { expressivity: 2, speed: 1.1 },
-  colere: { expressivity: 2, speed: 1.15 }
+  neutre: { expressivity: 1, speed: 0.85 },
+  encouragement: { expressivity: 2, speed: 0.85 },
+  fierte: { expressivity: 2, speed: 0.9 },
+  surprise: { expressivity: 2, speed: 0.95 },
+  colere: { expressivity: 2, speed: 1.0 }
 };
 const voiceSettings = emotion => EMOTIONS[String(emotion || '').trim().toLowerCase()] || EMOTIONS.neutre;
 
