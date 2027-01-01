@@ -19,9 +19,16 @@ const VOICES = { Français: 'flux-chloe-fr' };
 // l'impatience comique (« Mais qu'est-ce que tu révises au juste ? ») — à 1.1,
 // à 1.15, le maximum de la plage sûre. Renforcement du 2027-01-01 : les
 // écarts précédents (0.95 -> 1.05/1.1) étaient inaudibles à l'oreille.
+// Ton élevé validé le 2027-01-01 après écoute d'extraits par l'utilisateur :
+// même timbre, mais intonation HAUTE et piquante dès la réaction — le
+// mécontentement (« Oh mon Dieu… », sermonnade) doit marquer l'esprit de
+// l'élève AVANT l'explication posée. Concrètement : encouragement passe de
+// 0.9 à 0.95 (ton relevé, jamais mièvre), surprise et colere restent au
+// maximum sûr (1.1 / 1.15) avec expressivité 2. Le neutre reste posé (0.9)
+// pour les explications et les salutations.
 const EMOTIONS = {
   neutre: { expressivity: 1, speed: 0.9 },
-  encouragement: { expressivity: 2, speed: 0.9 },
+  encouragement: { expressivity: 2, speed: 0.95 },
   fierte: { expressivity: 2, speed: 1.05 },
   surprise: { expressivity: 2, speed: 1.1 },
   colere: { expressivity: 2, speed: 1.15 }
