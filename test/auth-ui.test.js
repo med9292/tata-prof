@@ -231,7 +231,7 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   assert.match(app, /const onHome = !\$\('home'\)\.hidden;/);
   assert.match(app, /if \(inQuiz \|\| onHome\) \{\s*String\(text\)\.split\(' '\)/);
   assert.match(app, /element\.style\.animationDelay = `\$\{index \* 90\}ms`;/);
-  assert.match(css, /#cap span,#cap b\{display:inline-block;animation:cap-word-in/);
+  assert.match(css, /#cap span,#cap b\{display:inline-block;margin-right:\.28em;animation:cap-word-in/);
   assert.match(css, /@keyframes cap-word-in/);
 });
 
