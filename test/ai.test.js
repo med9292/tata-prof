@@ -331,3 +331,52 @@ test('fil verrouillé : une nouvelle question indépendante ne reçoit aucun anc
   assert.doesNotMatch(prompt, /FIL VERROUILLÉ/);
   assert.match(prompt, /traite uniquement cette question/);
 });
+
+test('PDF volumineux : le cours est tronqué avant Groq (plus de 413)', async () => {
+  setupEnv();
+  let sentBody;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith('https://api.groq.com/')) {
+      sentBody = JSON.parse(options.body);
+      const generated = { questions: Array.from({ length: 10 }, (_, i) => ({ q: `Question ${i + 1}`, a: 'Réponse attendue', source: '' })) };
+      return response(200, { choices: [{ message: { content: JSON.stringify(generated) } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  const bigCourse = `DEBUT_DU_COURS ${'mot '.repeat(9000)} MILIEU_DU_COURS ${'mot '.repeat(9000)} FIN_DU_COURS`;
+  await aiHandler(appRequest({ action: 'questions', course: bigCourse, level: 'Lycée', n: '5', profile: { display_name: 'Mohamed', language: 'Français' } }), res);
+  assert.equal(res.statusCode, 200);
+  const prompt = sentBody.messages.map(m => m.content).join('\n');
+  assert.match(prompt, /DEBUT_DU_COURS/);
+  assert.match(prompt, /FIN_DU_COURS/);
+  assert.match(prompt, /milieu du cours tronqué/);
+  for (const message of sentBody.messages) {
+    if (typeof message.content === 'string') assert.ok(message.content.length <= 24500, `message trop long: ${message.content.length}`);
+  }
+});
+
+test('Gemini : modèle retiré (404) → repli automatique sur gemini-3.5-flash-lite', async () => {
+  setupEnv();
+  process.env.GEMINI_MODEL = 'gemini-2.5-flash';
+  const geminiUrls = [];
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.startsWith('https://api.groq.com/')) return response(413, {});
+    if (target.startsWith('https://generativelanguage.googleapis.com/')) {
+      geminiUrls.push(target);
+      if (target.includes('gemini-2.5-flash')) return response(404, {});
+      return response(200, { candidates: [{ content: { parts: [{ text: JSON.stringify({ answer: 'Le ciel est bleu à cause de la diffusion de Rayleigh.', emotion: 'neutre' }) }] } }] });
+    }
+    if (target.includes('/consume_direct_question')) return response(200, { allowed: true, remaining: 4 });
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'direct', question: 'Pourquoi le ciel est-il bleu ?', profile: { display_name: 'Mohamed', language: 'Français' } }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body.text).answer, 'Le ciel est bleu à cause de la diffusion de Rayleigh.');
+  assert.equal(geminiUrls.length, 2);
+  assert.match(geminiUrls[0], /gemini-2\.5-flash/);
+  assert.match(geminiUrls[1], /gemini-3\.5-flash-lite/);
+});
