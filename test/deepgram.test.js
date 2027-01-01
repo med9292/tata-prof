@@ -55,7 +55,7 @@ test('transcrit la dictée par Deepgram avec détection automatique de langue', 
   assert.equal(upstreamOptions.headers['Content-Type'], 'audio/webm;codecs=opus');
 });
 
-test('synthétise en français avec la voix Deepgram Flux Yasmine', async () => {
+test('synthétise en français avec la voix Deepgram Flux Chloe (accent français)', async () => {
   setupEnv(); let upstreamUrl, upstreamOptions;
   global.fetch = async (url, options = {}) => {
     if (String(url).startsWith('https://api.deepgram.com/')) { upstreamUrl = String(url); upstreamOptions = options; return response(200, {}, { 'content-type': 'audio/mpeg' }); }
@@ -67,7 +67,7 @@ test('synthétise en français avec la voix Deepgram Flux Yasmine', async () => 
   assert.equal(res.body.toString(), 'mp3-data');
   assert.equal(res.headers['Content-Type'], 'audio/mpeg');
   assert.match(upstreamUrl, /\/v2\/speak\?/);
-  assert.match(upstreamUrl, /model=flux-yasmine-fr/);
+  assert.match(upstreamUrl, /model=flux-chloe-fr/);
   assert.match(upstreamUrl, /expressivity=1/);
   assert.match(upstreamUrl, /speed=0\.9/);
   assert.equal(upstreamOptions.headers.Authorization, 'Token deepgram-test-secret');

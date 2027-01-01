@@ -792,7 +792,7 @@ class DeepgramVoice {
         await this.playAudioBlob(new Blob([buffer], { type: 'audio/mpeg' }));
         if (requestId !== this.requestId || !voice) { this.clearAudio(); return; }
       }
-      setVoiceStatus('Voix Deepgram Flux · Yasmine active', 'connected');
+      setVoiceStatus('Voix Deepgram Flux · Chloe active', 'connected');
     } catch (error) {
       if (requestId === this.requestId) {
         console.error('deepgram_tts_failed', String(error?.message || error));

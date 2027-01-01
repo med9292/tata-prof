@@ -4,7 +4,10 @@ const MAX_TEXT_CHARS = 3000;
 // Deux langues dans le profil : français (par défaut) et arabe.
 // Deepgram Flux n'a pas de voix arabe : seul le français est synthétisé ici ;
 // l'arabe est prononcé côté client par la voix arabe du navigateur.
-const VOICES = { Français: 'flux-yasmine-fr' };
+// Voix française : Chloe (accent français de France, catalogue Flux TTS).
+// L'ancienne voix Yasmine avait un accent algérien selon le catalogue
+// officiel Deepgram — remplacée le 2027-01-01 à la demande de l'utilisateur.
+const VOICES = { Français: 'flux-chloe-fr' };
 // Sentiment demandé par le client -> réglages Flux (expressivity -2..2, speed par pas de 0.05).
 // Deepgram n'a pas de paramètre « colère » : on combine registre animé et débit plus rapide/posé
 // pour que la réaction s'entende, sans dépasser les plages sûres (français : speed 0.85..1.15,
