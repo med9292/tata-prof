@@ -32,12 +32,19 @@ function say(text, expression = '') {
   }
   const emotion = expressionToEmotion(expression);
   mood(emotionMood(emotion) || expression);
+  // Texte parlé affiché sous l'avatar : en séance (quiz/fin) ET à l'accueil
+  // (salutation « Bonjour <prénom>, prêt(e) pour ta séance de révision ? »),
+  // comme avant. Les questions directes restent confinées à leur vue :
+  // leur réponse ne doit pas s'afficher sous l'avatar des autres écrans.
   const inQuiz = !$('quiz').hidden || !$('end').hidden;
+  const onHome = !$('home').hidden;
   $('cap').textContent = '';
-  if (inQuiz) {
+  if (inQuiz || onHome) {
     String(text).split(' ').forEach((word, index) => {
       const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
-      element.textContent = `${word} `; $('cap').append(element);
+      element.textContent = `${word} `;
+      element.style.animationDelay = `${index * 90}ms`;
+      $('cap').append(element);
     });
   }
   if (voice) voiceAgent.speak(text, emotion).catch(error => {

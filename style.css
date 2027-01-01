@@ -40,8 +40,15 @@ button:disabled{opacity:.5;cursor:not-allowed}
 #app.happy .ring{border-color:var(--success)}
 #app.angry .ring{border-color:var(--danger)}
 #app.surprised .ring{border-color:var(--gold);box-shadow:0 0 0 7px #b9812e33,0 10px 32px #4b172c26}
-#cap{min-height:32px;margin:4px auto 12px;color:var(--burgundy);font-size:17px;font-weight:700;text-align:center}
+/* Texte parlé sous l'avatar : les mots apparaissent un à un, en couleurs
+   bordeaux et doré, au rythme de la voix de Tata Prof (comme avant). */
+#cap{min-height:32px;max-width:560px;margin:4px auto 12px;color:var(--burgundy);font-size:17px;font-weight:700;line-height:1.45;text-align:center}
+#cap span,#cap b{display:inline-block;margin-right:.28em;animation:cap-word-in .35s ease both}
 #cap b{color:var(--gold)}
+#app.happy #cap b{color:var(--success)}
+#app.angry #cap b{color:var(--danger)}
+#app.surprised #cap b{color:var(--burgundy-soft)}
+@keyframes cap-word-in{from{opacity:0;transform:translateY(6px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
 h1,h2,p{margin-top:0}
 h1{margin-bottom:8px;color:var(--burgundy);font-size:clamp(23px,5vw,31px);line-height:1.2}
 h2{margin-bottom:0;color:var(--burgundy);font-size:20px;line-height:1.3}
