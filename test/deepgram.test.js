@@ -97,8 +97,9 @@ test('chaque sentiment produit une prosodie Deepgram distincte et sûre', async 
   const params = seen.map(u => new URLSearchParams(u.split('?')[1]));
   assert.deepEqual(params.map(p => [p.get('expressivity'), p.get('speed')]), [
     // Réglage « vidéo de référence » : explications posées (0.9), réactions
-    // vives — fierté 1.05, surprise 1.1, colere (impatience comique) 1.15.
-    ['2', '0.9'], ['2', '1.05'], ['2', '1.1'], ['2', '1.15'], ['1', '0.9'], ['1', '0.9']
+    // vives — encouragement relevé 0.95 (ton élevé validé), fierté 1.05,
+    // surprise 1.1, colere (impatience comique) 1.15.
+    ['2', '0.95'], ['2', '1.05'], ['2', '1.1'], ['2', '1.15'], ['1', '0.9'], ['1', '0.9']
   ]);
 });
 
