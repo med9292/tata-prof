@@ -12,15 +12,16 @@ const VOICES = { Français: 'flux-yasmine-fr' };
 // Réglage « vidéo de référence » (tata Prof impatiente mais bienveillante) :
 // les explications restent POSÉES (neutre/encouragement à 0.9, pauses portées
 // par la ponctuation — voir prepareSpeechText), mais les RÉACTIONS sont plus
-// vives : fierté à 1.0, surprise (« Oh mon Dieu… ») à 1.05, et colere —
+// vives : fierté à 1.05, surprise (« Oh mon Dieu… ») à 1.1, et colere —
 // l'impatience comique (« Mais qu'est-ce que tu révises au juste ? ») — à 1.1,
-// le débit le plus rapide de la plage sûre.
+// à 1.15, le maximum de la plage sûre. Renforcement du 2027-01-01 : les
+// écarts précédents (0.95 -> 1.05/1.1) étaient inaudibles à l'oreille.
 const EMOTIONS = {
   neutre: { expressivity: 1, speed: 0.9 },
   encouragement: { expressivity: 2, speed: 0.9 },
-  fierte: { expressivity: 2, speed: 1.0 },
-  surprise: { expressivity: 2, speed: 1.05 },
-  colere: { expressivity: 2, speed: 1.1 }
+  fierte: { expressivity: 2, speed: 1.05 },
+  surprise: { expressivity: 2, speed: 1.1 },
+  colere: { expressivity: 2, speed: 1.15 }
 };
 const voiceSettings = emotion => EMOTIONS[String(emotion || '').trim().toLowerCase()] || EMOTIONS.neutre;
 
