@@ -222,13 +222,64 @@ async function prepareCourseOrder() {
     const { data, error } = await db.rpc('create_course_order', { p_courses_count: quantity, p_idempotency_key: pendingOrderKey });
     if (error) throw error;
     if (signedInUser?.id !== userId) return;
-    $('orderStatus').textContent = `Commande de ${data.courses_count} crédit(s) créée pour ${formatMoney(data.amount_fcfa)}. Paiement non configuré : aucun crédit ne sera ajouté avant une confirmation vérifiée.`;
+    pendingOrderId = data.order_id || null;
+    const payButton = $('payOrder');
+    if (payButton) payButton.hidden = data.status === 'paid';
+    $('orderStatus').textContent = data.status === 'paid'
+      ? `Commande de ${data.courses_count} crédit(s) déjà payée : tes crédits ont été ajoutés automatiquement.`
+      : `Commande de ${data.courses_count} crédit(s) créée pour ${formatMoney(data.amount_fcfa)}. Clique sur « Payer avec PayDunya » : tes crédits seront ajoutés automatiquement dès la confirmation du paiement.`;
     await loadAccountData();
   } catch (error) {
     if (signedInUser?.id !== userId) return;
     $('orderStatus').textContent = 'Impossible de préparer la commande. Réessaie avec une connexion stable.';
     console.error('course_order_failed', String(error?.message || error));
   } finally { $('prepareOrder').disabled = false; }
+}
+let pendingOrderId = null;
+async function payCourseOrder() {
+  const userId = signedInUser?.id;
+  if (!userId || !pendingOrderId) return;
+  const payButton = $('payOrder');
+  if (payButton) payButton.disabled = true;
+  try {
+    const { data } = await db.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) throw new Error('auth');
+    const response = await fetch('/api/paydunya-checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ order_id: pendingOrderId })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.redirect_url) throw new Error(payload.error || 'paydunya_unavailable');
+    if (signedInUser?.id !== userId) return;
+    $('orderStatus').textContent = 'Redirection vers le paiement sécurisé PayDunya…';
+    window.location.href = payload.redirect_url;
+  } catch (error) {
+    if (signedInUser?.id !== userId) return;
+    $('orderStatus').textContent = error?.message === 'paydunya_not_configured'
+      ? 'Le paiement n’est pas encore activé. Réessaie plus tard ou contacte Tata Prof.'
+      : 'Impossible d’ouvrir le paiement pour le moment. Réessaie dans quelques instants.';
+    console.error('paydunya_checkout_failed', String(error?.message || error));
+    if (payButton) payButton.disabled = false;
+  }
+}
+async function handlePaymentReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const outcome = params.get('paiement');
+  if (outcome !== 'retour' && outcome !== 'annule') return;
+  params.delete('paiement'); params.delete('commande');
+  const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`;
+  window.history.replaceState({}, '', clean);
+  if (outcome === 'annule') {
+    if ($('orderStatus')) $('orderStatus').textContent = 'Paiement annulé : aucun crédit n’a été débité. Tu peux réessayer quand tu veux.';
+    return;
+  }
+  // Retour de la page PayDunya : le crédit est déjà (ou sera bientôt)
+  // appliqué par le callback IPN vérifié. On rafraîchit le solde affiché.
+  if ($('orderStatus')) $('orderStatus').textContent = 'Paiement reçu, vérification en cours… Tes crédits apparaîtront automatiquement dans quelques instants.';
+  await loadAccountData();
+  setTimeout(() => loadAccountData(), 4000);
 }
 function showInsufficientCredits() {
   $('orderStatus').textContent = 'Ton expérience gratuite est utilisée et ton solde est à zéro. Prépare une commande; les crédits ne seront ajoutés qu’après confirmation du paiement.';
@@ -301,7 +352,9 @@ $('profileForm').addEventListener('submit', async event => {
 });
 $('courseQuantity').addEventListener('input', () => { pendingOrderKey = null; updateOrderTotal(); });
 $('prepareOrder').addEventListener('click', prepareCourseOrder);
+if ($('payOrder')) $('payOrder').addEventListener('click', payCourseOrder);
 updateOrderTotal();
+handlePaymentReturn();
 
 function setNavVisible(visible) { $('bottomNav').hidden = !visible; }
 function showView(view) {
