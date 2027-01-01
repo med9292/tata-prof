@@ -74,7 +74,12 @@ test('profil, cours et progression sont chargés ou écrits avec l’identifiant
 
 test('accueil : une seule salutation, accordée selon le genre du profil', () => {
   assert.doesNotMatch(html, /Bienvenue dans ton espace/);
-  assert.equal((html.match(/Bonjour/g) || []).length, 1, 'une seule salutation dans le HTML');
+  // Plus de titre fixe à l'accueil : seule la salutation parlée/animée
+  // (« Bonjour <prénom>, prêt(e)… ») apparaît, sous l'avatar.
+  assert.doesNotMatch(html, /id="welcomeTitle"/);
+  assert.doesNotMatch(html, /Bonjour/g);
+  assert.doesNotMatch(app, /welcomeTitle/);
+  assert.doesNotMatch(css, /#welcomeTitle/);
   assert.match(html, /<label for="profileGender">/);
   assert.match(html, /<select id="profileGender">[\s\S]*?<option value="homme">Un homme<\/option>[\s\S]*?<option value="femme">Une femme<\/option>/);
   assert.match(app, /function agreedWelcome\(profile = \{\}\)/);
@@ -224,12 +229,12 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   assert.match(css, /\.question-mic\{position:absolute;right:8px;bottom:8px/);
   assert.match(css, /\.question-input-row textarea\{width:100%;min-height:104px/);
   assert.match(css, /\.direct-compose-row textarea\{width:100%;min-height:104px/);
-  // Le sous-titre global (#cap) reçoit le texte parlé en séance/quiz ET à
-  // l'accueil (salutation animée, comme avant) ; la réponse d'une question
-  // directe reste confinée à sa vue et ne s'affiche pas sur les autres écrans.
-  assert.match(app, /const inQuiz = !\$\('quiz'\)\.hidden \|\| !\$\('end'\)\.hidden;/);
-  assert.match(app, /const onHome = !\$\('home'\)\.hidden;/);
-  assert.match(app, /if \(inQuiz \|\| onHome\) \{\s*String\(text\)\.split\(' '\)/);
+  // Le texte parlé (#cap) s'affiche animé sous l'avatar dans TOUTES les
+  // vues : accueil, quiz, fin ET questions directes (la réponse complète
+  // reste aussi affichée dans le fil de la vue directe).
+  assert.doesNotMatch(app, /const inQuiz =/);
+  assert.doesNotMatch(app, /const onHome =/);
+  assert.match(app, /\$\('cap'\)\.textContent = '';\s*String\(text\)\.split\(' '\)/);
   assert.match(app, /element\.style\.animationDelay = `\$\{index \* 90\}ms`;/);
   assert.match(css, /#cap span,#cap b\{display:inline-block;margin-right:\.28em;animation:cap-word-in/);
   assert.match(css, /@keyframes cap-word-in/);

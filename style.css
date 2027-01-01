@@ -81,7 +81,6 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .view{margin:10px 0 18px}
 .welcome-block{padding:8px 0 18px;text-align:center}
 .eyebrow{margin:0 0 5px;color:var(--gold);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-#welcomeTitle{max-width:520px;margin:0 auto 10px;color:var(--burgundy);font-size:clamp(21px,4.5vw,28px)}
 .voice-row{display:flex;align-items:center;justify-content:center;gap:8px;min-height:28px;color:var(--muted)}
 .voice-indicator{width:8px;height:8px;border-radius:50%;background:#9a8e92;box-shadow:0 0 0 3px #9a8e9220}
 .voice-indicator.connected{background:var(--success);box-shadow:0 0 0 3px #26734e20}

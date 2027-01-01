@@ -32,21 +32,16 @@ function say(text, expression = '') {
   }
   const emotion = expressionToEmotion(expression);
   mood(emotionMood(emotion) || expression);
-  // Texte parlé affiché sous l'avatar : en séance (quiz/fin) ET à l'accueil
-  // (salutation « Bonjour <prénom>, prêt(e) pour ta séance de révision ? »),
-  // comme avant. Les questions directes restent confinées à leur vue :
-  // leur réponse ne doit pas s'afficher sous l'avatar des autres écrans.
-  const inQuiz = !$('quiz').hidden || !$('end').hidden;
-  const onHome = !$('home').hidden;
+  // Texte parlé affiché sous l'avatar, mot à mot en couleurs, au rythme de
+  // la voix : accueil (salutation), quiz, fin de séance ET questions
+  // directes. La réponse directe complète reste aussi affichée dans son fil.
   $('cap').textContent = '';
-  if (inQuiz || onHome) {
-    String(text).split(' ').forEach((word, index) => {
-      const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
-      element.textContent = `${word} `;
-      element.style.animationDelay = `${index * 90}ms`;
-      $('cap').append(element);
-    });
-  }
+  String(text).split(' ').forEach((word, index) => {
+    const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
+    element.textContent = `${word} `;
+    element.style.animationDelay = `${index * 90}ms`;
+    $('cap').append(element);
+  });
   if (voice) voiceAgent.speak(text, emotion).catch(error => {
     console.error('voice_speech_failed', String(error?.message || error));
     setVoiceStatus('Connexion vocale nécessaire', 'error');
@@ -152,7 +147,6 @@ function applyProfile(profile = {}) {
   $('profileLevel').value = profile.level || 'Lycée';
   $('profileClass').value = profile.class_name || '';
   $('profileTrack').value = profile.track || '';
-  $('welcomeTitle').textContent = agreedWelcome(profile);
 }
 async function loadProfile(userId) {
   if (!signedInUser || signedInUser.id !== userId) return;
