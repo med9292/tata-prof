@@ -224,10 +224,15 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   assert.match(css, /\.question-mic\{position:absolute;right:8px;bottom:8px/);
   assert.match(css, /\.question-input-row textarea\{width:100%;min-height:104px/);
   assert.match(css, /\.direct-compose-row textarea\{width:100%;min-height:104px/);
-  // Le sous-titre global (#cap) ne reçoit du texte qu'en séance/quiz :
-  // la réponse d'une question directe ne peut plus rester affichée sur les autres écrans.
+  // Le sous-titre global (#cap) reçoit le texte parlé en séance/quiz ET à
+  // l'accueil (salutation animée, comme avant) ; la réponse d'une question
+  // directe reste confinée à sa vue et ne s'affiche pas sur les autres écrans.
   assert.match(app, /const inQuiz = !\$\('quiz'\)\.hidden \|\| !\$\('end'\)\.hidden;/);
-  assert.match(app, /if \(inQuiz\) \{\s*String\(text\)\.split\(' '\)/);
+  assert.match(app, /const onHome = !\$\('home'\)\.hidden;/);
+  assert.match(app, /if \(inQuiz \|\| onHome\) \{\s*String\(text\)\.split\(' '\)/);
+  assert.match(app, /element\.style\.animationDelay = `\$\{index \* 90\}ms`;/);
+  assert.match(css, /#cap span,#cap b\{display:inline-block;margin-right:\.28em;animation:cap-word-in/);
+  assert.match(css, /@keyframes cap-word-in/);
 });
 
 test('voix posée : repli navigateur découpé en phrases avec pauses, débit ralenti', () => {
