@@ -792,7 +792,7 @@ class DeepgramVoice {
         await this.playAudioBlob(new Blob([buffer], { type: 'audio/mpeg' }));
         if (requestId !== this.requestId || !voice) { this.clearAudio(); return; }
       }
-      setVoiceStatus('Voix Deepgram Flux · Chloe active', 'connected');
+      setVoiceStatus('Voix Deepgram Flux · Brigitte active', 'connected');
     } catch (error) {
       if (requestId === this.requestId) {
         console.error('deepgram_tts_failed', String(error?.message || error));
@@ -805,11 +805,10 @@ class DeepgramVoice {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       setVoiceStatus('Aucune voix disponible sur cet appareil pour cette langue.', 'error'); return;
     }
-    // Repli navigateur : mêmes débits que Deepgram (serveur) — explications
-    // POSÉES (neutre 0.9), ton relevé validé le 2027-01-01 (encouragement
-    // 0.95 en pitch 1.15, fierté 1.05, surprise 1.1, colere 1.15) — et
-    // découpage en phrases pour des pauses naturelles.
-    const delivery = { neutre: { pitch: 1, rate: 0.9 }, encouragement: { pitch: 1.15, rate: 0.95 }, fierte: { pitch: 1.25, rate: 1.05 }, surprise: { pitch: 1.4, rate: 1.1 }, colere: { pitch: 0.9, rate: 1.15 } }[validEmotion(emotion)];
+    // Repli navigateur : mêmes débits que Deepgram (serveur) — palier lent
+    // du 2027-01-01 (neutre/encouragement 0.85, fierté 0.9, surprise 0.95,
+    // colere 1.0) — et découpage en phrases pour des pauses naturelles.
+    const delivery = { neutre: { pitch: 1, rate: 0.85 }, encouragement: { pitch: 1.05, rate: 0.85 }, fierte: { pitch: 1.15, rate: 0.9 }, surprise: { pitch: 1.25, rate: 0.95 }, colere: { pitch: 0.9, rate: 1.0 } }[validEmotion(emotion)];
     const sentences = String(text).replace(/\s+/g, ' ').trim().split(/(?<=[.!?…])\s+/).map(part => part.trim()).filter(Boolean).slice(0, 24);
     // Choisir explicitement une voix arabe quand la langue est l'arabe :
     // sans cela, le navigateur peut prononcer l'arabe avec une voix française

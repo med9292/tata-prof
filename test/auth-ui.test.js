@@ -252,11 +252,11 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
 test('voix posée : repli navigateur découpé en phrases avec pauses, débit ralenti', () => {
   assert.ok(app.includes('split(/(?<=[.!?…])'), 'découpage du texte en phrases dans speakWithBrowser');
   assert.ok(app.includes('.filter(Boolean).slice(0, 24)'), 'phrases prononcées une par une avec des pauses');
-  assert.match(app, /neutre: \{ pitch: 1, rate: 0\.9 \}/);
-  assert.match(app, /encouragement: \{ pitch: 1\.15, rate: 0\.95 \}/);
-  // Repli aligné sur Deepgram : ton élevé validé (surprise 1.1, colere 1.15).
-  assert.match(app, /surprise: \{ pitch: 1\.4, rate: 1\.1 \}/);
-  assert.match(app, /colere: \{ pitch: 0\.9, rate: 1\.15 \}/);
+  assert.match(app, /neutre: \{ pitch: 1, rate: 0\.85 \}/);
+  assert.match(app, /encouragement: \{ pitch: 1\.05, rate: 0\.85 \}/);
+  // Repli aligné sur Deepgram : palier lent (surprise 0.95, colere 1.0).
+  assert.match(app, /surprise: \{ pitch: 1\.25, rate: 0\.95 \}/);
+  assert.match(app, /colere: \{ pitch: 0\.9, rate: 1\.0 \}/);
 });
 
 test('réponse orale garantie : la réponse directe est toujours prononcée, même si Deepgram échoue', () => {

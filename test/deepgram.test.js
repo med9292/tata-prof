@@ -55,7 +55,7 @@ test('transcrit la dictée par Deepgram avec détection automatique de langue', 
   assert.equal(upstreamOptions.headers['Content-Type'], 'audio/webm;codecs=opus');
 });
 
-test('synthétise en français avec la voix Deepgram Flux Chloe (accent français)', async () => {
+test('synthétise en français avec la voix Deepgram Flux Brigitte (test calme)', async () => {
   setupEnv(); let upstreamUrl, upstreamOptions;
   global.fetch = async (url, options = {}) => {
     if (String(url).startsWith('https://api.deepgram.com/')) { upstreamUrl = String(url); upstreamOptions = options; return response(200, {}, { 'content-type': 'audio/mpeg' }); }
@@ -67,9 +67,9 @@ test('synthétise en français avec la voix Deepgram Flux Chloe (accent françai
   assert.equal(res.body.toString(), 'mp3-data');
   assert.equal(res.headers['Content-Type'], 'audio/mpeg');
   assert.match(upstreamUrl, /\/v2\/speak\?/);
-  assert.match(upstreamUrl, /model=flux-chloe-fr/);
+  assert.match(upstreamUrl, /model=flux-brigitte-fr/);
   assert.match(upstreamUrl, /expressivity=1/);
-  assert.match(upstreamUrl, /speed=0\.9/);
+  assert.match(upstreamUrl, /speed=0\.85/);
   assert.equal(upstreamOptions.headers.Authorization, 'Token deepgram-test-secret');
   assert.deepEqual(JSON.parse(upstreamOptions.body), { text: 'Bonjour Abdou, commençons.' });
 });
@@ -96,10 +96,9 @@ test('chaque sentiment produit une prosodie Deepgram distincte et sûre', async 
   }
   const params = seen.map(u => new URLSearchParams(u.split('?')[1]));
   assert.deepEqual(params.map(p => [p.get('expressivity'), p.get('speed')]), [
-    // Réglage « vidéo de référence » : explications posées (0.9), réactions
-    // vives — encouragement relevé 0.95 (ton élevé validé), fierté 1.05,
-    // surprise 1.1, colere (impatience comique) 1.15.
-    ['2', '0.95'], ['2', '1.05'], ['2', '1.1'], ['2', '1.15'], ['1', '0.9'], ['1', '0.9']
+    // Palier lent du 2027-01-01 (test Brigitte) : explications 0.85,
+    // fierté 0.9, surprise 0.95, colere 1.0 — plus aucun débit élevé.
+    ['2', '0.85'], ['2', '0.9'], ['2', '0.95'], ['2', '1'], ['1', '0.85'], ['1', '0.85']
   ]);
 });
 
