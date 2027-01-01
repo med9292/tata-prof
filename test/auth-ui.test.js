@@ -238,6 +238,15 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   assert.match(app, /element\.style\.animationDelay = `\$\{index \* 90\}ms`;/);
   assert.match(css, /#cap span,#cap b\{display:inline-block;margin-right:\.28em;animation:cap-word-in/);
   assert.match(css, /@keyframes cap-word-in/);
+  // Couleur du texte parlé : doré uniquement, jamais le vert « happy ».
+  assert.match(css, /#cap b\{color:var\(--gold\)\}/);
+  assert.doesNotMatch(css, /#app\.happy #cap b\{color:var\(--success\)\}/);
+  assert.doesNotMatch(css, /#cap b\{[^}]*var\(--success\)/);
+  // Mobile : la 3e carte « Poser une question » garde un champ pleine
+  // largeur et le bouton micro dans la carte (pas de débordement).
+  assert.match(css, /\.topic-card \.question-input-row\{grid-column:1\/-1;width:100%/);
+  assert.match(css, /\.topic-card \.question-input-row textarea\{width:100%;min-height:104px\}/);
+  assert.match(css, /\.topic-card \.card-action\{grid-column:1\/-1;grid-row:5;width:100%\}/);
 });
 
 test('voix posée : repli navigateur découpé en phrases avec pauses, débit ralenti', () => {
