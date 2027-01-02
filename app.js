@@ -1069,7 +1069,7 @@ function clearPersonalUi() {
   applyProfile({});
   for (const page of ALL_PAGES) $(page).hidden = true;
   setNavVisible(false);
-  $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('directQuestion').value = ''; $('directFollowup').value = ''; $('directThread').replaceChildren(); directTurns = []; directRemaining = null; updateDirectQuota();
+  $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('directFollowup').value = ''; $('directThread').replaceChildren(); directTurns = []; directRemaining = null; updateDirectQuota();
   $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
   $('answerVoice').classList.remove('listening'); const micReset = $('answerVoiceLabel'); if (micReset) micReset.textContent = 'Parler à Tata Prof'; $('answerVoice').disabled = false;
@@ -1179,7 +1179,6 @@ $('camera').onchange = addPhotos;
 $('gallery').onchange = addPhotos;
 $('cameraButton').onclick = () => $('camera').click();
 $('galleryButton').onclick = () => $('gallery').click();
-$('directQuestion').addEventListener('input', () => { $('askDirect').disabled = !$('directQuestion').value.trim(); });
 $('directFollowup').addEventListener('input', () => { $('askFollowup').disabled = !$('directFollowup').value.trim(); });
 $('again').addEventListener('click', () => {
   $('lessonPanel').hidden = true; $('lessonPanel').open = false;
@@ -1364,24 +1363,24 @@ async function askDirectQuestion(question, { clarification = false } = {}) {
     else { $('directStatus').textContent = 'Impossible de répondre pour le moment. Réessaie dans quelques instants.'; console.error('direct_question_failed', String(error?.code || error)); }
   }
 }
-$('askDirect').onclick = async () => {
-  const question = $('directQuestion').value.trim();
-  if (!question) return;
-  $('directQuestion').value = ''; $('askDirect').disabled = true;
+function showDirectWelcome() {
+  if (directTurns.length || $('directThread').children.length) return;
+  const firstName = String(currentProfile().display_name || '').trim().split(/\s+/)[0];
+  const greetings = [
+    `Bonjour${firstName ? ` ${firstName}` : ''} ! Quelle question t'amène aujourd'hui ? Dis-moi ce que tu ne comprends pas, je suis là pour t'aider à progresser.`,
+    `Salut${firstName ? ` ${firstName}` : ''} ! Tu veux comprendre quelque chose ou apprendre une notion ? Pose ta question, je m'occupe du reste.`,
+    `Me revoilà${firstName ? `, ${firstName}` : ''} ! Parle-moi de ce qui te bloque : une question, un exercice, une notion à apprendre… on y va ensemble.`
+  ];
+  const welcome = document.createElement('p');
+  welcome.className = 'direct-welcome';
+  welcome.textContent = greetings[Math.floor(Math.random() * greetings.length)];
+  $('directThread').append(welcome);
+}
+if ($('openDirect')) $('openDirect').onclick = () => {
   showView('direct');
-  if (!directTurns.length && !$('directThread').children.length) {
-    const firstName = String(currentProfile().display_name || '').trim().split(/\s+/)[0];
-    const greetings = [
-      `Bonjour${firstName ? ` ${firstName}` : ''} ! Quelle question t'amène aujourd'hui ? Dis-moi ce que tu ne comprends pas, je suis là pour t'aider à progresser.`,
-      `Salut${firstName ? ` ${firstName}` : ''} ! Tu veux comprendre quelque chose ou apprendre une notion ? Pose ta question, je m'occupe du reste.`,
-      `Me revoilà${firstName ? `, ${firstName}` : ''} ! Parle-moi de ce qui te bloque : une question, un exercice, une notion à apprendre… on y va ensemble.`
-    ];
-    const welcome = document.createElement('p');
-    welcome.className = 'direct-welcome';
-    welcome.textContent = greetings[Math.floor(Math.random() * greetings.length)];
-    $('directThread').append(welcome);
-  }
-  await askDirectQuestion(question);
+  showDirectWelcome();
+  updateDirectQuota();
+  $('directFollowup')?.focus();
 };
 $('askFollowup').onclick = async () => {
   const question = $('directFollowup').value.trim();
@@ -1397,7 +1396,6 @@ async function dictateTo(buttonId, labelId, fieldId, doneMessage) {
     setVoiceStatus(error?.name === 'NotAllowedError' ? 'Autorise l’accès au microphone puis réessaie.' : 'Microphone indisponible dans ce navigateur.', 'error');
   }
 }
-$('directQuestionVoice').onclick = () => dictateTo('directQuestionVoice', 'directQuestionVoiceLabel', 'directQuestion', 'Relis ta question puis appuie sur « Obtenir ma réponse ».');
 $('directFollowupVoice').onclick = () => dictateTo('directFollowupVoice', 'directFollowupVoiceLabel', 'directFollowup', 'Relis ta demande puis appuie sur « Envoyer ».');
 
 $('go').onclick = async () => {

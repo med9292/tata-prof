@@ -80,22 +80,14 @@
         <input id="gallery" type="file" accept="image/*" multiple hidden>
       </div>
 
-      <div class="mode-card topic-card">
+      <button id="openDirect" type="button" class="mode-card topic-card" aria-label="Poser une question à Tata Prof">
         <span class="mode-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M12 3a7 7 0 0 0-4.4 12.45c.7.57 1.15 1.25 1.3 2.05h6.2c.15-.8.6-1.48 1.3-2.05A7 7 0 0 0 12 3Z"/><path d="M9 20h6M10 17.5h4M12 6v2M6.9 8.1l1.4 1.4M17.1 8.1l-1.4 1.4"/></svg>
         </span>
-        <label class="mode-title" for="directQuestion">Poser une question à Tata Prof</label>
-        <span class="mode-description">Pose ta question, à l’écrit ou au micro : Tata Prof l’analyse, l’adapte à ton profil et t’explique progressivement, sans mini-cours ni quiz imposé.</span>
-        <div class="question-input-row">
-          <textarea id="directQuestion" rows="4" placeholder="Ex. : Pourquoi la Première Guerre mondiale a-t-elle commencé ?" aria-label="Ta question à Tata Prof"></textarea>
-          <button id="directQuestionVoice" type="button" class="mic-button mic-compact question-mic" aria-label="Dicter ma question à Tata Prof" title="Dicter ma question">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
-            <span id="directQuestionVoiceLabel">Dicter</span>
-          </button>
-        </div>
-        <button id="askDirect" type="button" class="card-action" disabled>Obtenir ma réponse <span aria-hidden="true">→</span></button>
-        <small id="directQuota" class="direct-quota" aria-live="polite"></small>
-      </div>
+        <span class="mode-title">Poser une question à Tata Prof</span>
+        <span class="mode-description">Pose ta question à l’écrit ou au micro : Tata Prof l’analyse, l’adapte à ton profil et t’explique progressivement.</span>
+        <span class="mode-action">Poser ma question <span aria-hidden="true">→</span></span>
+      </button>
     </div>
 
     <ul id="documents" class="documents" aria-label="Documents choisis" hidden></ul>
@@ -117,10 +109,11 @@
     <h1>Pose ta question à Tata Prof</h1>
     <p class="view-intro">Une réponse claire et complète, adaptée à ton niveau — sans mini-cours ni série d’exercices imposés. Si ta demande est ambiguë, Tata Prof te posera une seule courte question pour bien te comprendre.</p>
     <div id="directThread" class="direct-thread" aria-live="polite"></div>
+    <small id="directQuota" class="direct-quota" aria-live="polite"></small>
     <div class="direct-compose">
       <label class="sr-only" for="directFollowup">Ta question ou ta demande de précision</label>
       <div class="direct-compose-row">
-        <textarea id="directFollowup" rows="4" placeholder="Pose une autre question, ou demande une précision sur la réponse…" aria-label="Ta question ou ta demande de précision"></textarea>
+        <textarea id="directFollowup" rows="4" placeholder="Ex. : Pourquoi la Première Guerre mondiale a-t-elle commencé ? Pose une autre question, ou demande une précision sur la réponse…" aria-label="Ta question ou ta demande de précision"></textarea>
         <button id="directFollowupVoice" type="button" class="mic-button mic-compact question-mic" aria-label="Dicter ma question" title="Dicter ma question">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
           <span id="directFollowupVoiceLabel">Dicter</span>

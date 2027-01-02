@@ -124,9 +124,6 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .lesson-choice p{margin:0 0 12px;color:var(--muted);font-size:13px}
 .lesson-options{display:grid;gap:8px}
 .lesson-options button{width:100%;text-align:left;overflow-wrap:anywhere}
-.topic-card textarea{min-height:62px;margin:9px 0 0;padding:9px 10px;border-radius:11px;font-size:13px}
-.question-input-row{position:relative;margin-top:9px}
-.question-input-row textarea{width:100%;min-height:104px;box-sizing:border-box;padding:12px 12px 52px;margin-top:0;font-size:15px;line-height:1.5}
 .mic-compact{min-height:44px;padding:9px 13px;flex:none}
 .direct-quota{display:block;min-height:18px;margin-top:6px;color:var(--muted);font-size:11px}
 .direct-thread{display:grid;gap:12px;margin:16px 0}
@@ -231,16 +228,11 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
   .mode-description{grid-column:2;grid-row:2}
   .mode-action,.card-action{grid-column:2;grid-row:3;min-height:26px;padding-top:5px}
   .photo-actions{grid-column:2;grid-row:3}
-  .topic-card{grid-template-rows:auto auto auto auto}
+  /* Carte « Poser une question » cliquable : icône, titre, description et
+     action sur trois lignes, comme les autres cartes. La saisie se fait
+     uniquement sur la page des questions. */
   .topic-card .mode-icon{grid-row:1/4}
-  /* Carte « Poser une question » : le champ et le bouton occupent toute la
-     largeur (jamais coincés dans la colonne de droite, sinon le textarea
-     se rétrécit et le bouton « Dicter » déborde hors de la carte). */
   .topic-card .mode-title,.topic-card .mode-description{grid-column:2}
-  .topic-card .question-input-row{grid-column:1/-1;width:100%;margin-top:10px}
-  .topic-card .question-input-row textarea{width:100%;min-height:104px}
-  .topic-card .card-action{grid-column:1/-1;grid-row:5;width:100%}
-  .topic-card .direct-quota{grid-column:1/-1;grid-row:6}
   .session-actions{margin-bottom:15px}
   .panel{padding:18px}
 }
