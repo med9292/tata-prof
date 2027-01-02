@@ -204,6 +204,16 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .history-section{margin-top:18px}
 .history-section h2{font-size:16px}
 .history-section .data-list{margin-top:10px}
+.history-more{display:block;width:auto;min-height:34px;margin:10px auto 0;padding:6px 16px;border-radius:999px;font-size:12px}
+/* Carte contact Profil : e-mail et téléphone cliquables en cas de problème. */
+.contact-card{margin-top:18px;padding:18px;border:1px solid #e6d5b6;border-radius:18px;background:#fffaf2;text-align:left}
+.contact-card h2{font-size:18px}
+.contact-intro{margin:6px 0 12px;color:var(--muted);font-size:13px}
+.contact-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:11px 13px;border:1px solid var(--line);border-radius:13px;background:#fffdf9;color:var(--burgundy);text-decoration:none}
+.contact-row + .contact-row{margin-top:8px}
+.contact-row:hover{background:#f7edda}
+.contact-label{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gold)}
+.contact-value{font-weight:700;overflow-wrap:anywhere}
 .lesson{margin:0 0 16px;padding:14px 16px;text-align:left;background:#fbf4e6;border:1px solid #e6d5b6;border-radius:16px}
 .lesson summary{color:var(--burgundy);font-weight:700;cursor:pointer}
 .lesson div{white-space:pre-line;margin-top:10px;max-height:42vh;overflow:auto}

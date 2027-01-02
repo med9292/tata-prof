@@ -72,6 +72,30 @@ test('profil, cours et progression sont chargés ou écrits avec l’identifiant
   assert.match(app, /if \(!signedInUser\) \{[\s\S]*?return false;/);
 });
 
+test('historiques Profil : un seul élément visible, les autres derrière « Voir plus »', () => {
+  assert.match(html, /<button id="purchaseHistoryMore"[^>]*class="history-more sec"[^>]*hidden[^>]*>Voir plus<\/button>/);
+  assert.match(html, /<button id="creditHistoryMore"[^>]*class="history-more sec"[^>]*hidden[^>]*>Voir plus<\/button>/);
+  assert.match(app, /if \(index > 0\) card\.hidden = true;/);
+  assert.match(app, /moreButton\.hidden = false;/);
+  assert.match(app, /moreButton\.textContent = expanded \? 'Voir plus' : 'Voir moins';/);
+  assert.match(app, /\$\('purchaseHistoryMore'\)/);
+  assert.match(app, /\$\('creditHistoryMore'\)/);
+  assert.match(css, /\.history-more\{/);
+});
+
+test('carte contact Profil : e-mail et téléphone cliquables pour signaler un problème', () => {
+  const start = html.indexOf('<section class="contact-card"');
+  assert.ok(start >= 0, 'la carte contact existe dans la fenêtre Profil');
+  const card = html.slice(start, html.indexOf('<button id="out"', start));
+  assert.match(card, /Nous contacter/);
+  assert.match(card, /href="mailto:wlhabib92@gmail\.com"/);
+  assert.match(card, /wlhabib92@gmail\.com/);
+  assert.match(card, /href="tel:\+221778762082"/);
+  assert.match(card, /\+221 77 876 20 82/);
+  assert.match(css, /\.contact-card\{/);
+  assert.match(css, /\.contact-row\{/);
+});
+
 test('accueil : une seule salutation, accordée selon le genre du profil', () => {
   assert.doesNotMatch(html, /Bienvenue dans ton espace/);
   // Plus de titre fixe à l'accueil : seule la salutation parlée/animée

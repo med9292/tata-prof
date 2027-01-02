@@ -259,18 +259,31 @@ function renderWallet(wallet) {
   if (creditCounter) creditCounter.textContent = wallet ? String(Number(wallet.credits_balance) || 0) : '—';
   if (directCounter) directCounter.textContent = wallet ? String(Number(wallet.direct_questions_remaining) || 0) : '—';
 }
-function renderHistory(container, rows, emptyText, titleFor, detailFor) {
+function renderHistory(container, rows, emptyText, titleFor, detailFor, moreButton) {
   container.replaceChildren();
+  if (moreButton) { moreButton.hidden = true; moreButton.setAttribute('aria-expanded', 'false'); moreButton.textContent = 'Voir plus'; }
   if (!rows?.length) {
     const empty = document.createElement('p'); empty.className = 'empty-state'; empty.textContent = emptyText; container.append(empty); return;
   }
-  rows.forEach(row => {
+  // Un seul élément visible au départ : les autres restent masqués derrière
+  // le petit bouton « Voir plus » placé en bas de la carte d’historique.
+  rows.forEach((row, index) => {
     const card = document.createElement('article'); card.className = 'data-card';
+    if (index > 0) card.hidden = true;
     const title = document.createElement('h3'); title.textContent = titleFor(row);
     const detail = document.createElement('p'); detail.textContent = detailFor(row);
     const date = document.createElement('p'); date.textContent = formatDate(row.created_at);
     card.append(title, detail, date); container.append(card);
   });
+  if (moreButton && rows.length > 1) {
+    moreButton.hidden = false;
+    moreButton.onclick = () => {
+      const expanded = moreButton.getAttribute('aria-expanded') === 'true';
+      [...container.children].forEach((card, index) => { if (index > 0) card.hidden = expanded; });
+      moreButton.setAttribute('aria-expanded', String(!expanded));
+      moreButton.textContent = expanded ? 'Voir plus' : 'Voir moins';
+    };
+  }
 }
 async function loadAccountData() {
   if (!signedInUser) return;
@@ -284,9 +297,9 @@ async function loadAccountData() {
   if (walletResult.error) $('walletStatus').textContent = 'Impossible de charger le solde pour le moment.';
   else { renderWallet(walletResult.data || { credits_balance: 0, free_experience_used: false }); $('walletStatus').textContent = ''; }
   const orderStates = { pending: 'En attente de paiement', paid: 'Paiement confirmé', failed: 'Échec du paiement', cancelled: 'Commande annulée', refunded: 'Remboursée' };
-  renderHistory($('purchaseHistory'), ordersResult.error ? [] : ordersResult.data, ordersResult.error ? 'Impossible de charger les achats pour le moment.' : 'Aucun achat pour le moment.', row => `${row.courses_count} crédit(s) · ${formatMoney(row.amount_fcfa)}`, row => orderStates[row.status] || row.status);
+  renderHistory($('purchaseHistory'), ordersResult.error ? [] : ordersResult.data, ordersResult.error ? 'Impossible de charger les achats pour le moment.' : 'Aucun achat pour le moment.', row => `${row.courses_count} crédit(s) · ${formatMoney(row.amount_fcfa)}`, row => orderStates[row.status] || row.status, $('purchaseHistoryMore'));
   const ledgerLabels = { free_experience: 'Première expérience gratuite', course_consumption: 'Cours lancé', purchase: 'Crédits achetés', refund: 'Remboursement', adjustment: 'Ajustement du solde' };
-  renderHistory($('creditHistory'), ledgerResult.error ? [] : ledgerResult.data, ledgerResult.error ? 'Impossible de charger l’historique pour le moment.' : 'Aucun mouvement de crédits pour le moment.', row => ledgerLabels[row.entry_type] || 'Mouvement de crédits', row => row.delta > 0 ? `+${row.delta} crédit(s)` : row.delta < 0 ? `${row.delta} crédit` : '0 crédit · séance gratuite');
+  renderHistory($('creditHistory'), ledgerResult.error ? [] : ledgerResult.data, ledgerResult.error ? 'Impossible de charger l’historique pour le moment.' : 'Aucun mouvement de crédits pour le moment.', row => ledgerLabels[row.entry_type] || 'Mouvement de crédits', row => row.delta > 0 ? `+${row.delta} crédit(s)` : row.delta < 0 ? `${row.delta} crédit` : '0 crédit · séance gratuite', $('creditHistoryMore'));
 }
 function updateOrderTotal() {
   const quantity = Number($('courseQuantity').value);
