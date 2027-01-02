@@ -29,7 +29,18 @@ Les migrations `20261231140452_profiles_credits_and_results` et `20261231140743_
 
 ## Une leçon par crédit
 
-L’élève peut photographier jusqu’à 12 pages d’une même leçon pour un seul crédit. Avant le quiz, l’action `lessons` de `api/ai.js` repère les leçons du document (PDF ou photos). S’il y en a plusieurs, l’élève en choisit une et seul le texte de cette leçon est utilisé. Le crédit n’est débité qu’au démarrage du quiz par `start_course`.
+L’élève peut photographier jusqu’à 12 pages d’une même leçon pour un seul crédit. Avant le cours, l’action `lessons` de `api/ai.js` repère les leçons du document (PDF ou photos). S’il y en a plusieurs, l’élève en choisit une et seul le texte de cette leçon est utilisé. Le crédit n’est débité qu’au démarrage du cours par `start_course`.
+
+## Séance avec le professeur
+
+Un PDF ou des photos suivent le même parcours, enregistré dans `study_sessions.lesson` :
+
+1. `plan` découpe la leçon en parties et liste leurs notions. Le crédit est débité ensuite par `start_course`.
+2. `explain` enseigne une partie, la reformule, donne un exemple ou répond à une question de l’élève.
+3. `next_question` choisit la question suivante ou termine l’évaluation. Aucun nombre de questions n’est imposé.
+4. Le déclencheur `score_lesson_session` calcule le score dans la base. Le cours est validé à partir de 70 %.
+
+Revoir les notions faibles reprend la même séance, sans nouveau crédit. Les cours créés avant ce parcours (`lesson` vide) gardent leur quiz.
 
 ## Modèles Groq et documentation
 

@@ -2,8 +2,9 @@ const $ = id => document.getElementById(id);
 const QUESTION_COUNT = 10;
 let files = [], course = '', qs = [], i = 0, tries = 0, points = 0, weak = [], voice = true, level = '', sessionId = null, signedInUser = null, sessionMode = 'topic';
 const PAGE_VIEWS = ['home', 'courses', 'progress', 'profile'];
-const ALL_PAGES = [...PAGE_VIEWS, 'quiz', 'end', 'direct'];
+const ALL_PAGES = [...PAGE_VIEWS, 'lesson', 'quiz', 'end', 'direct'];
 const courseCache = new Map();
+let lesson = null, tutorBusy = false;
 let accountWallet = null, pendingStart = null, pendingOrderKey = null, sessionProfileSnapshot = {};
 let directTurns = [], directRemaining = null;
 let welcomedUserId = null;
@@ -313,20 +314,23 @@ async function launchPendingStart() {
   const { error } = await db.from('study_sessions').update({ session_status: 'active', updated_at: new Date().toISOString() }).eq('id', sessionId).eq('user_id', userId);
   if (signedInUser?.id !== userId) return false;
   if (error) console.warn('session_status_save_failed', error.message);
-  pendingStart = null; showView('quiz'); ask(); return true;
+  lesson = pending.lesson || null;
+  pendingStart = null;
+  if (lesson) openLesson(); else { showView('quiz'); ask(); }
+  return true;
 }
-async function prepareAndStartSession({ title, level: courseLevel, course: courseText, questions, mode, profile, userId = signedInUser?.id }) {
+async function prepareAndStartSession({ title, level: courseLevel, course: courseText, questions, mode, profile, lessonPlan = null, userId = signedInUser?.id }) {
   if (!userId || signedInUser?.id !== userId) return false;
   const sourceKind = mode === 'photo' ? 'photo' : (files.some(f => f.type === 'application/pdf') ? 'pdf' : (mode === 'topic' ? 'theme' : 'document'));
   const sourceLabel = files.length ? files.map(f => f.name || 'Document').join(', ').slice(0, 200) : '';
   const { data, error } = await db.from('study_sessions').insert({
     user_id: userId, title, level: courseLevel, course_text: courseText, session_mode: mode, profile_snapshot: profile,
     subject: String(profile?.track || '').trim(), source_kind: sourceKind, source_label: sourceLabel,
-    question_count: questions.length, questions, current_question: 0, score_points: 0, weak_topics: [], session_status: 'preparing'
+    question_count: questions.length, questions, current_question: 0, score_points: 0, weak_topics: [], session_status: 'preparing', ...(lessonPlan ? { lesson: lessonPlan } : {})
   }).select('id').single();
   if (error) throw error;
   if (signedInUser?.id !== userId) return false;
-  pendingStart = { id: data.id, title, level: courseLevel, course: courseText, questions, sessionMode: mode, profile, userId, currentQuestion: 0, scorePoints: 0, weakTopics: [] };
+  pendingStart = { id: data.id, title, level: courseLevel, course: courseText, questions, sessionMode: mode, profile, userId, lesson: lessonPlan, currentQuestion: 0, scorePoints: 0, weakTopics: [] };
   sessionId = data.id;
   return launchPendingStart();
 }
@@ -401,6 +405,7 @@ function subjectOf(item) {
   return String(snap.track || snap.filiere || '').trim() || 'Matière non précisée';
 }
 function scoreOf(item) {
+  if (item.lesson) return item.session_status === 'completed' && item.final_score !== null && item.final_score !== undefined ? Number(item.final_score) : null;
   if (item.final_score !== null && item.final_score !== undefined) return Number(item.final_score);
   const total = Number(item.question_count) || (Array.isArray(item.questions) ? item.questions.length : 0);
   if (total > 0 && item.score_points !== null && item.score_points !== undefined) return Math.round(Number(item.score_points) / total * 100);
@@ -427,6 +432,11 @@ function filteredCourses() {
     return new Date(b.created_at || 0) - new Date(a.created_at || 0);
   });
   return rows;
+}
+function restartLabel(item) {
+  if (['active', 'preparing'].includes(item.session_status)) return 'Reprendre mon cours';
+  if (!item.lesson) return 'Recommencer le quiz';
+  return item.weak_topics?.length ? 'Revoir les notions faibles (sans crédit)' : 'Refaire l’évaluation (sans crédit)';
 }
 function renderCourses() {
   const list = $('coursesList'); if (!list) return;
@@ -477,7 +487,7 @@ function renderCourses() {
     const openBtn = document.createElement('button'); openBtn.type = 'button'; openBtn.textContent = 'Ouvrir le cours';
     openBtn.addEventListener('click', () => openCourse(item.id));
     const restartBtn = document.createElement('button'); restartBtn.type = 'button'; restartBtn.className = 'sec';
-    restartBtn.textContent = item.session_status === 'active' || item.session_status === 'preparing' ? 'Reprendre la séance' : 'Recommencer le quiz';
+    restartBtn.textContent = restartLabel(item);
     restartBtn.addEventListener('click', () => restartCourse(item.id));
     actions.append(openBtn, restartBtn);
     card.append(title, meta, badges, actions); list.append(card);
@@ -490,7 +500,7 @@ async function loadCourses() {
   list.setAttribute('aria-busy', 'true');
   try {
     const { data, error } = await db.from('study_sessions')
-      .select('id,title,level,subject,summary,source_label,source_kind,final_score,created_at,updated_at,session_status,session_mode,profile_snapshot,question_count,questions,score_points,weak_topics,course_text')
+      .select('id,title,level,subject,summary,source_label,source_kind,final_score,created_at,updated_at,session_status,session_mode,profile_snapshot,question_count,questions,score_points,weak_topics,course_text,lesson')
       .eq('user_id', userId).order('created_at', { ascending: false }).limit(100);
     if (signedInUser?.id !== userId) return;
     if (error || !Array.isArray(data)) throw error || new Error('courses_load_failed');
@@ -550,6 +560,7 @@ async function generateFinishedCourseAudio(item, userId = signedInUser?.id) {
   catch (error) { console.warn('course_audio_generation_failed', String(error?.message || error)); return null; }
 }
 function courseListenText(item) {
+  if (item.lesson) return [item.lesson.overview, item.summary].filter(Boolean).join('\n\n').slice(0, 3000);
   const parts = [];
   if (item.summary) parts.push(`Synthèse. ${item.summary}`);
   if (item.course_text) parts.push(item.course_text);
@@ -572,11 +583,14 @@ function openCourse(id) {
   sumP.textContent = item.summary || 'Aucune synthèse automatique n’est encore enregistrée pour ce cours. L’explication complète ci-dessous reste consultable.';
   summary.append(sumP);
   const body = $('courseBody'); body.replaceChildren();
-  const bodyP = document.createElement('p'); bodyP.className = 'pre-wrap';
-  bodyP.textContent = item.course_text || 'Le texte de ce cours n’est pas disponible pour le moment.';
-  body.append(bodyP);
+  if (item.lesson) body.append(...lessonArchive(item.lesson).map(({ heading, text }) => textElement(heading ? 'h4' : 'p', text, 'pre-wrap')));
+  const bodyP = textElement('p', item.course_text || 'Le texte de ce cours n’est pas disponible pour le moment.', 'pre-wrap');
+  if (item.lesson) {
+    const original = document.createElement('details');
+    original.append(textElement('summary', 'Voir le texte lu dans ton document'), bodyP); body.append(original);
+  } else body.append(bodyP);
   const qsBox = $('courseQuestions'); qsBox.replaceChildren();
-  const questions = Array.isArray(item.questions) ? item.questions : [];
+  const questions = archivedQuestions(item);
   if (!questions.length) {
     const empty = document.createElement('p'); empty.className = 'empty-state'; empty.textContent = 'Aucune question enregistrée pour ce cours.'; qsBox.append(empty);
   } else {
@@ -585,7 +599,8 @@ function openCourse(id) {
       const qp = document.createElement('p'); qp.className = 'qa-q'; qp.textContent = `${index + 1}. ${q.q || 'Question'}`;
       const ap = document.createElement('p'); ap.className = 'qa-a'; ap.textContent = `Réponse attendue : ${q.a || '—'}`;
       box.append(qp, ap);
-      if (q.last_answer) { const lp = document.createElement('p'); lp.className = 'qa-a'; lp.textContent = `Ta réponse : ${q.last_answer}`; box.append(lp); }
+      if (q.last_answer) { const lp = document.createElement('p'); lp.className = 'qa-a'; lp.textContent = answerLine(q); box.append(lp); }
+      (q.corrections || []).forEach(text => box.append(textElement('p', `Tata Prof : ${text}`, 'qa-a')));
       if (q.source) { const sp = document.createElement('p'); sp.className = 'qa-src'; sp.textContent = `Référence : ${q.source}`; box.append(sp); }
       qsBox.append(box);
     });
@@ -593,15 +608,40 @@ function openCourse(id) {
   if (Array.isArray(item.weak_topics) && item.weak_topics.length) {
     const weak = document.createElement('p'); weak.className = 'pre-wrap'; weak.textContent = `Notions à revoir : ${item.weak_topics.join(' / ')}`; qsBox.append(weak);
   }
+  $('courseRestart').textContent = restartLabel(item);
   const listenBtn = $('courseListen'), listenLabel = $('courseListenLabel');
   const finished = item.session_status === 'completed';
   if (listenBtn) listenBtn.disabled = !finished;
-  if (listenLabel) listenLabel.textContent = !finished ? 'Audio après la fin de la séance' : (courseHasStoredAudio(item) ? 'Réécouter l’enregistrement' : 'Écouter l’explication');
+  if (listenLabel) listenLabel.textContent = !finished ? 'Audio après la fin de la séance' : (courseHasStoredAudio(item) ? 'Réécouter l’enregistrement' : (item.lesson ? 'Écouter la synthèse' : 'Écouter l’explication'));
   $('courseDetail').hidden = false;
   $('courseDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function closeCourse() { openCourseId = null; $('courseDetail').hidden = true; voiceAgent.clearAudio(); }
 function slugify(text) { return String(text || 'cours').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 60) || 'cours'; }
+function textElement(tag, text, className = '') {
+  const element = document.createElement(tag); element.textContent = text; if (className) element.className = className; return element;
+}
+function lessonArchive(plan) {
+  return (plan.parts || []).flatMap(part => part.explanation ? [
+    { heading: true, text: part.title }, { text: part.explanation },
+    ...(part.turns || []).map(turn => ({ text: `${turn.question ? `Ta question : ${turn.question}\n` : 'Autre explication :\n'}${turn.answer}` }))
+  ] : []);
+}
+function archivedQuestions(item) {
+  const current = Array.isArray(item.questions) ? item.questions : [];
+  return [...(item.lesson?.past || []), ...current].filter(q => !item.lesson || q.last_answer);
+}
+function answerLine(q) {
+  const result = typeof q.correct !== 'boolean' ? '' : q.correct ? (q.tries ? ' — juste au 2e essai' : ' — juste au 1er essai') : ` — à revoir après ${q.tries} essai${q.tries > 1 ? 's' : ''}`;
+  return `Ta réponse : ${q.last_answer}${result}`;
+}
+// Les polices intégrées de jsPDF ne connaissent pas ces symboles : sans
+// conversion, les formules de la fiche seraient illisibles.
+const PDF_SYMBOLS = { '≤': '<=', '≥': '>=', '≠': '!=', '≈': '~', '→': '->', '⇒': '=>', '←': '<-', '⇌': '<=>', '√': 'racine de ', '∞': 'infini', '−': '-', '∑': 'somme ', '∫': 'intégrale ', '∈': ' appartient à ', 'Δ': 'Delta ', '∆': 'Delta ', 'π': 'pi', 'λ': 'lambda', 'θ': 'thêta', 'α': 'alpha', 'β': 'bêta', 'γ': 'gamma', 'ω': 'oméga', 'Ω': 'ohm', 'ρ': 'rho', 'σ': 'sigma', 'μ': 'µ', 'ε': 'epsilon', 'φ': 'phi' };
+function pdfText(text) {
+  const digits = '₀₁₂₃₄₅₆₇₈₉', powers = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  return String(text || '').replace(/[₀-₉]/g, c => digits.indexOf(c)).replace(/[⁻⁰⁴-⁹¹²³]+/g, run => /^[¹²³]$/.test(run) ? run : `^${[...run].map(c => c === '⁻' ? '-' : powers.indexOf(c)).join('')}`).replace(/./gu, c => PDF_SYMBOLS[c] ?? c);
+}
 function downloadCoursePdf(item) {
   const jsPDF = window.jspdf?.jsPDF;
   if (!jsPDF) { $('courseDetailStatus').textContent = 'La génération PDF nécessite la bibliothèque jsPDF, absente de cette page.'; return; }
@@ -610,7 +650,7 @@ function downloadCoursePdf(item) {
   let y = margin;
   const wrap = (text, size, style = 'normal') => {
     doc.setFont('helvetica', style); doc.setFontSize(size);
-    const lines = doc.splitTextToSize(String(text || ''), width);
+    const lines = doc.splitTextToSize(pdfText(text), width);
     lines.forEach(line => {
       if (y > doc.internal.pageSize.getHeight() - margin) { doc.addPage(); y = margin; }
       doc.text(line, margin, y); y += size * 1.35;
@@ -625,14 +665,18 @@ function downloadCoursePdf(item) {
   const score = scoreOf(item), valid = isValidated(item);
   wrap([subjectOf(item), item.level || '', item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : '', item.source_label || '', score !== null && !Number.isNaN(score) ? `Score : ${score} % — ${valid ? 'Validé' : 'À améliorer'}` : ''].filter(Boolean).join(' · '), 11);
   if (item.summary) { wrap('Synthèse des notions importantes', 14, 'bold'); wrap(item.summary, 11); }
-  if (item.course_text) { wrap('Explications du cours', 14, 'bold'); wrap(item.course_text, 11); }
-  const questions = Array.isArray(item.questions) ? item.questions : [];
+  if (item.lesson) {
+    wrap('Explications de Tata Prof', 14, 'bold');
+    lessonArchive(item.lesson).forEach(({ heading, text }) => wrap(text, heading ? 12 : 11, heading ? 'bold' : 'normal'));
+  } else if (item.course_text) { wrap('Explications du cours', 14, 'bold'); wrap(item.course_text, 11); }
+  const questions = archivedQuestions(item);
   if (questions.length) {
     wrap('Questions, réponses attendues et corrections', 14, 'bold');
     questions.forEach((q, index) => {
       wrap(`${index + 1}. ${q.q || 'Question'}`, 11, 'bold');
       wrap(`Réponse attendue : ${q.a || '—'}`, 11);
-      if (q.last_answer) wrap(`Ta réponse : ${q.last_answer}`, 11);
+      if (q.last_answer) wrap(answerLine(q), 11);
+      (q.corrections || []).forEach(text => wrap(`Tata Prof : ${text}`, 11));
       if (q.source) wrap(`Référence : ${q.source}`, 10);
     });
   }
@@ -675,7 +719,7 @@ if ($('courseListen')) $('courseListen').onclick = async () => {
   if (!userId) return;
   if (item.session_status !== 'completed') { $('courseDetailStatus').textContent = 'La réécoute concerne les cours terminés, dans « Mes cours ». Termine la séance pour enregistrer son audio.'; return; }
   const label = $('courseListenLabel'), btn = $('courseListen');
-  const restore = () => { if (btn) btn.disabled = false; if (label) label.textContent = courseHasStoredAudio(item) ? 'Réécouter l’enregistrement' : 'Écouter l’explication'; };
+  const restore = () => { if (btn) btn.disabled = false; if (label) label.textContent = courseHasStoredAudio(item) ? 'Réécouter l’enregistrement' : (item.lesson ? 'Écouter la synthèse' : 'Écouter l’explication'); };
   if (!navigator.onLine) { $('courseDetailStatus').textContent = 'La réécoute vocale nécessite une connexion (fichier audio dans Supabase). Le texte et la fiche restent lisibles hors ligne.'; return; }
   try {
     if (btn) btn.disabled = true;
@@ -702,7 +746,7 @@ async function restartCourse(id) {
   if (!userId) return;
   // Reprise d'une séance déjà commencée : ne jamais redire la salutation d'accueil.
   voiceAgent.clearAudio();
-  const { data: item, error } = await db.from('study_sessions').select('id,title,level,subject,summary,source_label,source_kind,final_score,course_text,session_mode,profile_snapshot,question_count,questions,current_question,score_points,weak_topics,session_status').eq('id', id).eq('user_id', userId).single();
+  const { data: item, error } = await db.from('study_sessions').select('id,title,level,subject,summary,source_label,source_kind,final_score,course_text,session_mode,profile_snapshot,question_count,questions,current_question,score_points,weak_topics,session_status,lesson').eq('id', id).eq('user_id', userId).single();
   if (signedInUser?.id !== userId) return;
   if (error || !item?.course_text) return say('Ce cours ne contient pas encore de texte à réviser.');
   $('coursesList').setAttribute('aria-busy', 'true');
@@ -710,6 +754,12 @@ async function restartCourse(id) {
     const storedQuestions = Array.isArray(item.questions) ? item.questions : [];
     const restoredMode = item.session_mode || 'document', restoredProfile = item.profile_snapshot || currentProfile();
     const restoredLevel = item.level || restoredProfile.level || 'Lycée';
+    if (item.lesson) {
+      const restored = item.session_status === 'completed' ? reviewRound(item.lesson, storedQuestions) : { lesson: item.lesson, questions: storedQuestions, current: Number(item.current_question) || 0 };
+      pendingStart = { id: item.id, title: item.title, level: restoredLevel, course: item.course_text, questions: restored.questions, lesson: restored.lesson, sessionMode: restoredMode, profile: { ...currentProfile(), ...restoredProfile }, userId, currentQuestion: restored.current, weakTopics: item.weak_topics || [] };
+      if (await launchPendingStart()) await saveSessionProgress();
+      return;
+    }
     if (['active','preparing'].includes(item.session_status) && storedQuestions.length) {
       // Séance en cours : reprise directe sur la question en cours, sans phrase d'accueil.
       const resumedProfile = { ...currentProfile(), ...restoredProfile };
@@ -976,6 +1026,7 @@ function clearPersonalUi() {
   $('answerVoice').classList.remove('listening'); const micReset = $('answerVoiceLabel'); if (micReset) micReset.textContent = 'Parler à Tata Prof'; $('answerVoice').disabled = false;
   $('lessonText').textContent = ''; $('lessonPanel').open = false; $('lessonPanel').hidden = true;
   selectFiles([]); $('lessonOptions').replaceChildren();
+  lesson = null; setTutorBusy(false); $('quizFeedback').textContent = ''; $('quizFeedback').hidden = true; $('lessonHeading').textContent = ''; $('lessonContent').replaceChildren(); $('tutorThread').replaceChildren(); $('tutorQuestion').value = ''; $('tutorStatus').textContent = ''; $('report').replaceChildren();
   $('score').textContent = ''; $('bilan').textContent = ''; $('next').hidden = true;
   $('progressSummary').replaceChildren(); $('resultsList').replaceChildren(); $('coursesList').replaceChildren();
   $('purchaseHistory').replaceChildren(); $('creditHistory').replaceChildren();
@@ -1033,12 +1084,32 @@ function renderPhotoPages() {
   }));
   $('cameraLabel').textContent = photos.length ? 'Ajouter une autre page' : 'Ouvrir l’appareil photo';
 }
+const pdfPages = new WeakMap();
+function fileSize(bytes) { return bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} Ko` : `${(bytes / 1048576).toFixed(1).replace('.', ',')} Mo`; }
+function renderDocuments() {
+  const documents = files.filter(file => !isPhoto(file));
+  $('documents').hidden = !documents.length;
+  $('fileLabel').textContent = documents.length ? 'Remplacer le document' : 'Choisir un fichier';
+  $('documents').replaceChildren(...documents.map(file => {
+    const item = document.createElement('li'), name = textElement('span', file.name), remove = textElement('button', 'Supprimer', 'sec');
+    const pages = pdfPages.get(file);
+    name.append(textElement('small', `${fileSize(file.size)}${pages ? ` · ${pages} page${pages > 1 ? 's' : ''}` : pages === 0 ? ' · Ce PDF ne s’ouvre pas' : ''}`));
+    remove.type = 'button'; remove.onclick = () => selectFiles(files.filter(other => other !== file));
+    item.append(name, remove);
+    return item;
+  }));
+}
+async function countPdfPages(file) {
+  let pages = 0;
+  try { const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; pages = pdf.numPages; pdf.destroy(); }
+  catch (error) { console.warn('pdf_unreadable', String(error?.message || error)); }
+  pdfPages.set(file, pages);
+  if (files.includes(file)) renderDocuments();
+}
 function updateCourseInputs() {
   const photos = files.filter(isPhoto).length;
-  const names = files.filter(file => !isPhoto(file)).map(file => file.name);
-  if (photos) names.push(`${photos} page${photos > 1 ? 's' : ''} photographiée${photos > 1 ? 's' : ''} : 1 seul crédit pour la leçon`);
-  $('names').textContent = names.join(', ');
-  renderPhotoPages();
+  $('names').textContent = photos ? `${photos} page${photos > 1 ? 's' : ''} photographiée${photos > 1 ? 's' : ''} : 1 seul crédit pour la leçon` : '';
+  renderDocuments(); renderPhotoPages();
   $('lessonChoice').hidden = !lessonOptions;
   $('go').disabled = !!lessonOptions || (!files.length && !pendingStart);
 }
@@ -1054,7 +1125,7 @@ function addPhotos(event) {
   event.target.value = '';
   if (added.length) selectFiles([...files.filter(isPhoto), ...added]);
 }
-$('file').onchange = event => { const chosen = [...event.target.files]; event.target.value = ''; if (chosen.length) selectFiles(chosen); };
+$('file').onchange = event => { const chosen = [...event.target.files]; event.target.value = ''; if (chosen.length) { selectFiles(chosen); files.filter(file => !isPhoto(file)).forEach(countPdfPages); } };
 $('camera').onchange = addPhotos;
 $('gallery').onchange = addPhotos;
 $('cameraButton').onclick = () => $('camera').click();
@@ -1082,12 +1153,38 @@ async function toJpeg(file) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', 0.75).split(',')[1];
 }
+// Une page peut contenir du texte ET des éléments que l'extraction perd :
+// formules, tableaux, graphiques, images. Les petits logos sont ignorés.
+async function hasVisuals(page, text) {
+  if ((text.match(/[=√∫∑≤≥≈±×÷∂Δπλθ→⇌]/g) || []).length >= 3) return true;
+  const { fnArray, argsArray } = await page.getOperatorList(), OPS = pdfjsLib.OPS;
+  const [x0, y0, x1, y1] = page.view, minimum = Math.abs((x1 - x0) * (y1 - y0)) * 0.03;
+  let area = 1, drawings = 0; const stack = [];
+  for (let index = 0; index < fnArray.length; index++) {
+    const operation = fnArray[index], args = argsArray[index];
+    if (operation === OPS.save) stack.push(area);
+    else if (operation === OPS.restore) area = stack.pop() ?? 1;
+    else if (operation === OPS.transform) area *= Math.abs(args[0] * args[3] - args[1] * args[2]);
+    else if ([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintJpegXObject, OPS.paintImageMaskXObject].includes(operation) && area >= minimum) return true;
+    else if (operation === OPS.constructPath && ++drawings >= 12) return true;
+  }
+  return false;
+}
+async function renderPage(page) {
+  const viewport = page.getViewport({ scale: 1.6 }), canvas = document.createElement('canvas');
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+}
 // Transcriptions déjà faites : si une page échoue, réessayer ne relit pas les autres.
-const photoTranscripts = new WeakMap();
+const photoTranscripts = new WeakMap(), pageImages = new WeakMap();
+const MAX_IMAGES = 12;
+let readingLimits = [];
 async function readCourse(userId = signedInUser?.id) {
   if (!userId || signedInUser?.id !== userId) return '';
   const pages = [];
-  let photoCount = 0, scanCount = 0, skippedPages = 0;
+  let photoCount = 0, scanCount = 0, skippedPages = 0, skippedVisuals = 0;
+  const visuals = [];
   for (const file of files) {
     if (signedInUser?.id !== userId) return '';
     if (isPhoto(file)) { pages.push({ label: `Page ${++photoCount}`, page: '', image: file }); continue; }
@@ -1097,28 +1194,43 @@ async function readCourse(userId = signedInUser?.id) {
       const page = await pdf.getPage(pageNumber);
       const pageText = (await page.getTextContent()).items.map(item => item.str + (item.hasEOL ? '\n' : ' ')).join('').trim();
       const label = `Page ${pageNumber}`;
-      if (pageText.length > 80) { pages.push({ label, text: pageText }); continue; }
-      if (scanCount >= 12) { skippedPages++; continue; }
-      const viewport = page.getViewport({ scale: 1.6 }), canvas = document.createElement('canvas');
-      canvas.width = viewport.width; canvas.height = viewport.height;
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      const cached = pageImages.get(file) || new Map(); pageImages.set(file, cached);
+      const image = async () => { if (!cached.has(pageNumber)) cached.set(pageNumber, await renderPage(page)); return cached.get(pageNumber); };
+      if (pageText.length > 80) {
+        const entry = { label, page: pageNumber, known: pageText, text: pageText };
+        pages.push(entry);
+        if (await hasVisuals(page, pageText)) visuals.push({ entry, image });
+        continue;
+      }
+      if (scanCount >= MAX_IMAGES) { skippedPages++; continue; }
+      const blob = await image();
       if (blob) { scanCount++; pages.push({ label, page: pageNumber, image: blob }); }
     }
+  }
+  for (const { entry, image } of visuals) {
+    if (scanCount + photoCount >= MAX_IMAGES) { skippedVisuals++; continue; }
+    entry.image = await image(); if (entry.image) scanCount++;
   }
   const images = pages.filter(page => page.image);
   for (let index = 0; index < images.length; index++) {
     const page = images[index];
     $('readStatus').textContent = `Lecture de la page ${index + 1} sur ${images.length}…`;
-    page.text = photoTranscripts.get(page.image);
-    if (page.text) continue;
-    const imageData = await toJpeg(page.image);
-    if (signedInUser?.id !== userId) return '';
-    page.text = await ai({ action: 'transcribe', mode: 'photo', image: imageData, page: page.page, profile: sessionProfileSnapshot });
-    if (signedInUser?.id !== userId) return '';
-    photoTranscripts.set(page.image, page.text);
+    let read = photoTranscripts.get(page.image);
+    if (!read) {
+      const imageData = await toJpeg(page.image);
+      if (signedInUser?.id !== userId) return '';
+      read = await ai({ action: 'transcribe', mode: 'photo', image: imageData, page: page.page, known_text: page.known, profile: sessionProfileSnapshot });
+      if (signedInUser?.id !== userId) return '';
+      photoTranscripts.set(page.image, read);
+    }
+    if (!page.known) page.text = read;
+    else if (!/^aucun\b/i.test(read.trim())) page.text = `${page.known}\n[Formules et éléments visuels de cette page]\n${read}`;
   }
-  $('readStatus').textContent = skippedPages ? `Document trop long : ${skippedPages} page${skippedPages > 1 ? 's' : ''} non lue${skippedPages > 1 ? 's' : ''}.` : '';
+  readingLimits = [
+    skippedPages && `Document trop long : ${skippedPages} page${skippedPages > 1 ? 's' : ''} non lue${skippedPages > 1 ? 's' : ''}.`,
+    skippedVisuals && `Les schémas de ${skippedVisuals} page${skippedVisuals > 1 ? 's' : ''} n’ont pas été analysés ; leur texte a été lu.`
+  ].filter(Boolean);
+  $('readStatus').textContent = readingLimits.join(' ');
   return pages.map(page => `[${page.label}]\n${page.text}\n\n`).join('').slice(0, 300000);
 }
 // Une leçon qui commence au milieu d'une page garde la référence de cette page.
@@ -1131,15 +1243,16 @@ function setHomeBusy(busy) {
   for (const element of [document.querySelector('.mode-grid'), $('photoPages'), $('lessonChoice')]) element.inert = busy;
   if (busy) $('go').disabled = true; else updateCourseInputs();
 }
-async function startLesson(fullCourse, lesson, userId) {
-  course = lessonText(fullCourse, lesson);
-  $('readStatus').textContent = 'Tata Prof prépare tes questions…';
-  qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
+async function startLesson(fullCourse, chosen, userId) {
+  course = lessonText(fullCourse, chosen);
+  const title = (chosen.title || files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
+  $('readStatus').textContent = 'Tata Prof prépare ton cours…';
+  const plan = parse(await ai({ action: 'plan', mode: sessionMode, title, course, level, profile: sessionProfileSnapshot }));
   if (signedInUser?.id !== userId) return;
-  if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
-  const title = (lesson.title || files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
+  if (!Array.isArray(plan.parts) || !plan.parts.length) throw new Error('empty_plan');
   lessonOptions = null; $('readStatus').textContent = '';
-  await prepareAndStartSession({ title, level, course, questions: qs, mode: sessionMode, profile: sessionProfileSnapshot, userId });
+  const lessonPlan = { ...plan, title, unreadable: [...readingLimits, ...(plan.unreadable || [])], phase: 'lesson', current: -1, focus: null, past: [] };
+  await prepareAndStartSession({ title, level, course, questions: [], mode: sessionMode, profile: sessionProfileSnapshot, lessonPlan, userId });
 }
 function showLessonChoice(fullCourse, lessons, userId) {
   lessonOptions = lessons;
@@ -1259,13 +1372,23 @@ $('go').onclick = async () => {
 };
 function lock(locked) { $('send').disabled = $('idk').disabled = locked; }
 function ask() {
-  tries = Number(qs[i]?.tries) || 0; lock(false); $('send').hidden = $('idk').hidden = $('ans').hidden = false; $('next').hidden = true; $('ans').value = '';
-  $('quizCounter').textContent = `Question ${i + 1} sur ${qs.length}`;
+  tries = Number(qs[i]?.tries) || 0; lock(false); $('send').hidden = $('idk').hidden = $('ans').hidden = $('answerVoice').hidden = false; $('next').hidden = true; $('ans').value = '';
+  $('quizCounter').textContent = lesson ? `Question ${i + 1}` : `Question ${i + 1} sur ${qs.length}`;
   $('questionText').textContent = qs[i].q;
+  const feedback = qs[i].corrections?.at(-1) || ''; $('quizFeedback').textContent = feedback; $('quizFeedback').hidden = !feedback;
   const source = String(qs[i].source || '').trim(); $('questionSource').textContent = source ? `Référence : ${source}` : ''; $('questionSource').hidden = !source;
   say(qs[i].q);
 }
 function courseSummaryText() {
+  if (lesson) {
+    const report = lessonReport();
+    return [
+      `Parties étudiées : ${lesson.parts.filter(part => part.explanation).map(part => part.title).join(' / ')}`,
+      report.mastered.length && `Notions maîtrisées : ${report.mastered.join(' / ')}`,
+      report.review.length && `Notions à revoir : ${report.review.join(' / ')}`,
+      report.untested.length && `Notions non évaluées : ${report.untested.join(' / ')}`
+    ].filter(Boolean).join('\n\n').slice(0, 4000);
+  }
   const lines = [];
   if (course) lines.push(String(course).slice(0, 1500));
   if (weak.length) lines.push(`Notions à revoir : ${weak.join(' / ')}`);
@@ -1285,34 +1408,228 @@ async function saveSessionProgress(status = 'active') {
     payload.summary = courseSummaryText();
     payload.subject = String(sessionProfileSnapshot?.track || '').trim();
   }
-  const { error } = await db.from('study_sessions').update(payload).eq('id', sessionId).eq('user_id', userId);
+  if (lesson) payload.lesson = lesson;
+  const { data, error } = await db.from('study_sessions').update(payload).eq('id', sessionId).eq('user_id', userId).select('final_score').maybeSingle();
   if (error) console.warn('session_progress_save_failed', error.message);
+  return error ? null : data;
 }
 async function grade(answer) {
   const userId = signedInUser?.id, gradedSessionId = sessionId;
   if (!userId || !gradedSessionId) return;
   lock(true); const question = qs[i]; say('Hmm… je vérifie ta réponse avec le cours.');
   try {
-    const result = parse(await ai({ action: 'grade', mode: sessionMode, course, level, q: question.q, a: question.a, source: question.source || '', answer, last: tries > 0, profile: sessionProfileSnapshot }));
+    const result = parse(await ai({ action: 'grade', mode: sessionMode, course: lesson ? questionSourceText(question) : course, level, q: question.q, a: question.a, source: question.source || '', answer, last: tries > 0, profile: sessionProfileSnapshot }));
     if (signedInUser?.id !== userId || sessionId !== gradedSessionId) return;
     const correct = result.correct === true;
     const emotion = VOICE_EMOTIONS.includes(result.emotion) ? result.emotion : (correct ? (tries ? 'encouragement' : 'fierte') : (tries > 0 ? 'colere' : 'surprise'));
     say(String(result.message), emotion);
     if (correct) points += tries ? 0.5 : 1; else tries++;
-    qs[i] = { ...question, last_answer: answer, correct, tries };
+    qs[i] = { ...question, last_answer: answer, correct, tries, ...(lesson ? { corrections: [...(question.corrections || []), String(result.message)] } : {}) };
+    if (lesson) weak = lessonReport().review;
+    $('quizFeedback').textContent = String(result.message); $('quizFeedback').hidden = false;
     if (correct || tries > 1) {
-      if ((!correct || tries) && !weak.includes(question.q)) weak.push(question.q);
+      if (!lesson && (!correct || tries) && !weak.includes(question.q)) weak.push(question.q);
       $('send').hidden = $('idk').hidden = $('ans').hidden = true; $('next').hidden = false;
-      $('next').textContent = i + 1 < qs.length ? 'Question suivante' : 'Voir mon résultat';
+      $('next').textContent = lesson ? 'Continuer' : i + 1 < qs.length ? 'Question suivante' : 'Voir mon résultat';
     } else { lock(false); $('idk').disabled = true; $('ans').value = ''; }
     await saveSessionProgress();
   } catch (error) { if (signedInUser?.id === userId && sessionId === gradedSessionId) { fail(error); lock(false); } }
+}
+// ---- Séance avec le professeur : explication partie par partie, puis évaluation ----
+function partText(part) { return lessonText(course, part); }
+function allNotions(plan) { return [...new Set(plan.parts.flatMap(part => part.notions))]; }
+function resolved(question) { return question.correct === true || question.tries > 1; }
+function lessonReport(plan = lesson, questions = qs) {
+  const report = { mastered: [], review: [], untested: [] };
+  for (const notion of allNotions(plan)) {
+    const last = questions.filter(question => resolved(question) && question.notions?.includes(notion)).pop();
+    report[!last ? 'untested' : last.correct && !last.tries ? 'mastered' : 'review'].push(notion);
+  }
+  return report;
+}
+// Nouvelle évaluation du même cours, sans crédit. S'il reste des notions
+// faibles, seules leurs parties et leurs questions sont reprises.
+function reviewRound(plan, questions) {
+  const { review } = lessonReport(plan, questions), focus = review.length ? review : null;
+  const replaced = question => !focus || question.notions?.some(notion => focus.includes(notion));
+  const kept = questions.filter(question => !replaced(question));
+  const next = { ...plan, focus, past: [...(plan.past || []), ...questions.filter(replaced)], phase: focus ? 'lesson' : 'quiz', current: -1 };
+  if (focus) next.current = nextPart(next);
+  return { lesson: next, questions: kept, current: kept.length };
+}
+function nextPart(plan = lesson) {
+  return plan.parts.findIndex((part, index) => index > plan.current && (!plan.focus || part.notions.some(notion => plan.focus.includes(notion))));
+}
+function setTutorBusy(busy, message = '') {
+  tutorBusy = busy;
+  for (const id of ['lessonSimpler', 'lessonExample', 'lessonContinue', 'lessonReplay']) $(id).disabled = busy;
+  $('tutorAsk').disabled = busy || !$('tutorQuestion').value.trim();
+  $('tutorStatus').textContent = message;
+}
+function speakLesson(text, emotion = 'encouragement') {
+  mood(emotionMood(emotion)); $('cap').textContent = lesson?.title || '';
+  if (voice) voiceAgent.speak(text, emotion).catch(error => console.error('voice_speech_failed', String(error?.message || error)));
+}
+function openLesson() {
+  if (lesson.phase === 'quiz') {
+    showView('quiz'); $('quiz').append($('tutorTools')); $('tutorThread').replaceChildren(); setTutorBusy(false);
+    return advanceQuiz();
+  }
+  showView('lesson'); $('lesson').append($('tutorTools')); setTutorBusy(false); renderLesson(true);
+}
+function tutorTurn(turn) {
+  const box = textElement('div', '', 'direct-turn');
+  box.append(textElement('p', turn.question || { simpler: 'Explique-moi autrement', example: 'Un autre exemple' }[turn.kind], 'direct-q'), textElement('p', turn.answer, 'direct-a'));
+  return box;
+}
+function renderLesson(speak = false) {
+  const part = lesson.parts[lesson.current], content = $('lessonContent');
+  $('lessonChoices').hidden = !part?.explanation; $('tutorTools').hidden = false;
+  $('lessonHeading').textContent = part ? part.title : lesson.title;
+  if (!part) {
+    $('lessonStep').textContent = 'Présentation du cours';
+    const plan = document.createElement('ol'); plan.append(...lesson.parts.map(item => textElement('li', item.title)));
+    content.replaceChildren(textElement('p', lesson.overview), textElement('h3', 'Au programme'), plan);
+    if (lesson.unreadable?.length) content.append(textElement('p', `À vérifier dans ton document :\n${lesson.unreadable.join('\n')}`, 'lesson-note'));
+    $('tutorThread').replaceChildren();
+    $('lessonContinue').textContent = 'Commencer le cours';
+    if (speak) speakLesson(lesson.overview);
+    return;
+  }
+  $('lessonStep').textContent = `Partie ${lesson.current + 1} sur ${lesson.parts.length}`;
+  $('tutorThread').replaceChildren(...(part.turns || []).map(tutorTurn));
+  if (!part.explanation) { content.replaceChildren(); return explainPart('first'); }
+  content.replaceChildren(textElement('p', part.explanation));
+  $('lessonContinue').textContent = nextPart() < 0 ? 'J’ai compris, passer aux questions' : 'J’ai compris, continuer';
+  if (speak) speakLesson(part.explanation);
+}
+function partOfQuestion(question) { return lesson.parts.find(part => part.notions.some(notion => question?.notions?.includes(notion))) || lesson.parts[0]; }
+function questionSourceText(question) {
+  return lesson.parts.filter(part => part.notions.some(notion => question.notions?.includes(notion))).map(partText).join('\n\n') || course;
+}
+async function explainPart(kind, question = '') {
+  if (tutorBusy || !lesson) return false;
+  const userId = signedInUser?.id, activeSession = sessionId, plan = lesson, inQuiz = plan.phase === 'quiz';
+  const part = inQuiz ? partOfQuestion(qs[i]) : plan.parts[plan.current] || plan.parts[0];
+  const overview = !inQuiz && plan.current < 0;
+  const pending = inQuiz && qs[i] && !resolved(qs[i]) ? qs[i].q : '';
+  voiceAgent.clearAudio();
+  setTutorBusy(true, kind === 'first' ? 'Tata Prof prépare son explication…' : 'Tata Prof réfléchit…');
+  const stale = () => signedInUser?.id !== userId || sessionId !== activeSession || lesson !== plan;
+  try {
+    const result = parse(await ai({
+      action: 'explain', request: kind, question, pending_question: pending, mode: sessionMode, title: plan.title, plan: plan.parts.map(item => item.title),
+      part_title: overview ? 'Présentation générale' : part.title, notions: part.notions, part_text: overview ? course.slice(0, 20000) : partText(part),
+      previous: [part.explanation, ...(part.turns || []).slice(-2).map(turn => turn.answer)].filter(Boolean).join('\n\n'), profile: sessionProfileSnapshot
+    }));
+    if (stale()) return false;
+    if (kind === 'first') part.explanation = result.answer;
+    else {
+      const turn = { kind, question, answer: result.answer };
+      part.turns = [...(part.turns || []), turn];
+      $('tutorThread').append(tutorTurn(turn)); $('tutorThread').lastChild.scrollIntoView({ block: 'nearest' });
+    }
+    setTutorBusy(false);
+    if (kind === 'first') renderLesson();
+    speakLesson(result.answer, result.emotion);
+    await saveSessionProgress();
+    return true;
+  } catch (error) {
+    if (!stale()) {
+      fail(error); setTutorBusy(false, 'La réponse n’est pas arrivée. Ton avancement est gardé.');
+      if (kind === 'first') $('lessonContinue').textContent = 'Réessayer l’explication';
+    }
+    return false;
+  }
+}
+$('lessonContinue').onclick = async () => {
+  if (!lesson || tutorBusy) return;
+  if (voice) voiceAgent.unlockAudio();
+  if (lesson.parts[lesson.current] && !lesson.parts[lesson.current].explanation) return renderLesson();
+  const next = nextPart();
+  voiceAgent.clearAudio();
+  if (next < 0) lesson.phase = 'quiz'; else lesson.current = next;
+  saveSessionProgress();
+  openLesson(); window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+$('lessonSimpler').onclick = () => explainPart('simpler');
+$('lessonExample').onclick = () => explainPart('example');
+$('lessonReplay').onclick = () => { if (!voice) $('voice').click(); voiceAgent.unlockAudio(); const part = lesson?.parts[lesson.current]; if (part?.explanation) speakLesson(part.explanation); };
+$('tutorQuestion').oninput = () => { $('tutorAsk').disabled = tutorBusy || !$('tutorQuestion').value.trim(); };
+$('tutorAsk').onclick = async () => {
+  const question = $('tutorQuestion').value.trim();
+  if (!question) return;
+  if (voice) voiceAgent.unlockAudio();
+  if (await explainPart('question', question)) { $('tutorQuestion').value = ''; $('tutorAsk').disabled = true; }
+};
+$('tutorVoice').onclick = () => { voiceAgent.clearAudio(); dictateTo('tutorVoice', 'tutorVoiceLabel', 'tutorQuestion', 'Relis ta question puis appuie sur « Poser ma question ».'); };
+$('tutorLeave').onclick = async () => {
+  voiceAgent.cancelListening(); voiceAgent.clearAudio();
+  await saveSessionProgress();
+  lesson = null; sessionId = null; setTutorBusy(false); selectFiles([]);
+  showView('courses');
+};
+async function advanceQuiz() {
+  const userId = signedInUser?.id, activeSession = sessionId, plan = lesson;
+  while (qs[i] && resolved(qs[i])) i++;
+  if (qs[i]) return ask();
+  $('send').hidden = $('idk').hidden = $('ans').hidden = $('next').hidden = true; $('answerVoice').hidden = true;
+  $('quizFeedback').hidden = true; $('quizCounter').textContent = 'Évaluation'; $('questionSource').hidden = true; $('questionText').textContent = 'Tata Prof choisit la suite…';
+  $('tutorThread').replaceChildren();
+  const notions = plan.focus || allNotions(plan);
+  const stale = () => signedInUser?.id !== userId || sessionId !== activeSession || lesson !== plan;
+  try {
+    const result = parse(await ai({
+      action: 'next_question', mode: sessionMode, notions, profile: sessionProfileSnapshot,
+      parts: plan.parts.filter(part => part.explanation).map(part => ({ title: part.title, explanation: part.explanation, text: partText(part).slice(0, 20000) })),
+      asked: qs.filter(question => question.notions?.some(notion => notions.includes(notion))).map(({ q, correct, tries, notions: covered }) => ({ q, correct, tries, notions: covered })),
+      earlier: (plan.past || []).map(question => question.q)
+    }));
+    if (stale()) return;
+    if (result.done) return finishLesson();
+    qs.push({ q: result.q, a: result.a, source: result.source, notions: result.notions });
+    await saveSessionProgress();
+    if (!stale()) ask();
+  } catch (error) {
+    if (stale()) return;
+    fail(error); $('questionText').textContent = 'La question n’est pas arrivée. Ton avancement est gardé.';
+    $('next').hidden = false; $('next').textContent = 'Réessayer';
+  }
+}
+function reportList(title, items) {
+  if (!items.length) return [];
+  const listing = document.createElement('ul'); listing.append(...items.map(item => textElement('li', item)));
+  return [textElement('h3', title), listing];
+}
+async function finishLesson() {
+  const userId = signedInUser?.id, finishedId = sessionId, plan = lesson;
+  const saved = await saveSessionProgress('completed');
+  if (signedInUser?.id !== userId || sessionId !== finishedId) return;
+  if (typeof saved?.final_score !== 'number') {
+    $('questionText').textContent = 'Ton résultat n’a pas pu être enregistré. Vérifie ta connexion.';
+    $('next').hidden = false; $('next').textContent = 'Réessayer'; return;
+  }
+  const percent = saved.final_score, valid = percent >= 70, report = lessonReport(), right = qs.filter(question => question.correct).length;
+  showView('end');
+  $('score').textContent = `${percent} %`;
+  $('bilan').textContent = `${valid ? 'Cours validé' : 'Cours à améliorer'} — ${qs.length} question${qs.length > 1 ? 's' : ''} : ${right} juste${right > 1 ? 's' : ''}, ${qs.length - right} fausse${qs.length - right > 1 ? 's' : ''}.`;
+  const advice = plan.parts.filter(part => part.notions.some(notion => report.review.includes(notion))).map(part => {
+    const pages = [...new Set(partText(part).match(/\[Page \d+\]/g) || [])].map(label => label.match(/\d+/)[0]);
+    return `Relis « ${part.title} »${pages.length ? ` (page${pages.length > 1 ? 's' : ''} ${pages.join(', ')})` : ''}, puis refais les questions sur ce point.`;
+  });
+  $('report').replaceChildren(...reportList('Notions maîtrisées', report.mastered), ...reportList('Notions à retravailler', report.review), ...reportList('Notions non évaluées', report.untested), ...reportList('Conseils pour progresser', advice));
+  $('reviewWeak').hidden = !report.review.length; $('reviewWeak').onclick = () => restartCourse(finishedId);
+  const item = { id: finishedId, title: plan.title, level, subject: sessionProfileSnapshot?.track, created_at: new Date().toISOString(), summary: courseSummaryText(), course_text: course, lesson: plan, questions: [...qs], weak_topics: [...weak], final_score: percent, session_status: 'completed' };
+  $('endPdf').hidden = false; $('endPdf').onclick = () => downloadCoursePdf(item);
+  db.from('results').insert({ user_id: userId, score: percent, weak: weak.join(' / ') }).then(({ error }) => error && console.error('result_save_failed', error.message));
+  say(`Ta compréhension est de ${percent} pour cent. ${valid ? 'Ton cours est validé. Je suis fière de toi !' : 'On va reprendre ensemble les notions à retravailler.'}`, valid ? 'fierte' : 'encouragement');
 }
 $('send').onclick = () => { const answer = $('ans').value.trim(); if (answer) grade(answer); };
 $('idk').onclick = () => grade('Je ne sais pas');
 $('next').onclick = async () => {
   const userId = signedInUser?.id, completedSessionId = sessionId;
   if (!userId || !completedSessionId) return;
+  if (lesson) return advanceQuiz();
   if (++i < qs.length) {
     await saveSessionProgress();
     if (signedInUser?.id === userId && sessionId === completedSessionId) ask();
@@ -1322,6 +1639,7 @@ $('next').onclick = async () => {
   await saveSessionProgress('completed');
   if (signedInUser?.id !== userId || sessionId !== completedSessionId) return;
   $('quiz').hidden = true; $('end').hidden = false; setNavVisible(false); $('quizCounter').textContent = 'Chapitre terminé';
+  $('report').replaceChildren(); $('reviewWeak').hidden = $('endPdf').hidden = true;
   $('score').textContent = `${percent} %`;
   $('bilan').textContent = weak.length ? `À revoir : ${weak.join(' / ')}` : 'Aucune question à revoir.';
   db.from('results').insert({ user_id: userId, score: percent, weak: weak.join(' / ') }).then(({ error }) => error && console.error('result_save_failed', error.message));

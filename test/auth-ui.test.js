@@ -29,7 +29,7 @@ test('l’accueil conserve ses choix de révision et seulement le bouton de lanc
   const end = html.indexOf('</section>', start);
   assert.ok(start >= 0 && end > start, 'la section d’accueil existe');
   const home = html.slice(start, end);
-  for (const text of ['Comment veux-tu réviser ?', 'Importer un cours PDF', 'Photographier un cours', 'Poser une question à Tata Prof']) {
+  for (const text of ['Comment veux-tu réviser ?', 'Réviser à partir d’un PDF', 'Photographier un cours', 'Poser une question à Tata Prof']) {
     assert.ok(home.includes(text), `le texte « ${text} » appartient à l’accueil authentifié`);
   }
   assert.match(home, /<button id="go" disabled>Commencer la révision<\/button>/);
