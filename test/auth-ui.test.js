@@ -121,7 +121,9 @@ test('questions directes : carte cliquable sans champ, saisie unique dans la vue
   assert.doesNotMatch(html, /id="directQuestionVoice"/);
   assert.match(html, /<small id="directQuota"[^>]*>/);
   assert.match(html, /<section id="direct" class="view panel" hidden>/);
-  assert.match(html, /<div id="directThread"/);
+  // Le fil écrit est masqué (hidden) : seul le texte défilant parlé et le
+  // bouton PDF sont visibles sur la carte questions.
+  assert.match(html, /<div id="directThread" class="direct-thread" aria-live="polite" hidden><\/div>/);
   assert.match(html, /<textarea id="directFollowup"/);
   assert.match(html, /<button id="directFollowupVoice"[^>]*class="mic-button mic-compact question-mic"/);
   assert.doesNotMatch(html, /id="topic"/);
@@ -138,7 +140,7 @@ test('questions directes : carte cliquable sans champ, saisie unique dans la vue
   assert.match(app, /showView\('direct'\)/);
   assert.doesNotMatch(app, /action: 'topic'/);
   assert.doesNotMatch(css, /\.question-input-row/);
-  assert.match(css, /\.direct-thread\{display:grid/);
+  assert.match(css, /\.direct-thread\{display:grid;gap:12px;margin:0\}/);
 });
 
 test('Mes cours professionnel : recherche, filtres, détail, PDF, suppression et hors-ligne', () => {
@@ -240,7 +242,9 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   // au tempo de la voix — mais UNIQUEMENT dans la fenêtre active : le
   // bandeau est relogé dans la carte courante et vidé à chaque navigation,
   // donc il n'apparaît jamais sur Accueil, Mes cours, Progression ou Profil.
-  // La réponse complète reste aussi affichée dans le fil de la vue directe.
+  // Le fil écrit (#directThread) est MASQUÉ : pendant la dictée, seul le
+  // texte défilant est visible. Les questions et réponses restent en
+  // mémoire (directTurns) pour le bouton PDF, sans surcharger la page.
   assert.doesNotMatch(app, /const inQuiz =/);
   assert.doesNotMatch(app, /const onHome =/);
   assert.match(app, /function showSpokenText\(text, emotion = 'neutre'\)/);
@@ -258,13 +262,21 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   assert.match(css, /#cap b\{color:var\(--gold\)\}/);
   assert.doesNotMatch(css, /#app\.happy #cap b\{color:var\(--success\)\}/);
   assert.doesNotMatch(css, /#cap b\{[^}]*var\(--success\)/);
+  // Fil écrit masqué mais tours toujours enregistrés : le PDF contient
+  // donc bien toute la série, et les précisions gardent leur contexte.
+  assert.match(html, /<div id="directThread"[^>]*hidden><\/div>/);
+  assert.match(app, /directTurns\.push\(turn\); renderDirectTurn\(turn\);/);
+  assert.match(app, /const lastTurn = clarification && directTurns\.length \? directTurns\[directTurns\.length - 1\] : null;/);
   // Bouton PDF de la carte questions : visible dès la première réponse,
   // il télécharge toute la série questions-réponses dans le style maison.
+  // C'est lui qui remplace le fil écrit masqué : tout y sera.
   assert.match(html, /<button id="directPdf"[^>]*hidden>Télécharger mes questions et réponses \(PDF\)<\/button>/);
   assert.match(app, /function downloadDirectPdf\(\)/);
   assert.match(app, /function updateDirectPdfButton\(\)/);
   assert.match(app, /\$\('directPdf'\)\.onclick = \(\) => downloadDirectPdf\(\);/);
   assert.match(app, /tata-prof-mes-questions-/);
+  assert.match(app, /const turns = directTurns\.filter\(turn => turn\.question\?\.trim\(\) && turn\.answer\?\.trim\(\)\);/);
+  assert.match(app, /turns\.forEach\(\(turn, index\) => \{[\s\S]*?wrap\(turn\.answer, 11\);/);
   // Mobile : la 3e carte « Poser une question » est cliquable et simple
   // (icône, titre, description, action) — plus aucun champ sur l'accueil.
   assert.doesNotMatch(css, /\.topic-card \.question-input-row/);
