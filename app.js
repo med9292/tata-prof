@@ -107,18 +107,31 @@ async function saveRequiredProfile(userId) {
     return null;
   }
 }
+const AI_RETRIES = 3;
+async function waitForAi(seconds) {
+  const status = [$('readStatus'), $('tutorStatus')], before = status.map(element => element.textContent);
+  const notice = 'Tata Prof est très demandée. Elle reprend toute seule dans quelques instants…';
+  status.forEach(element => { element.textContent = notice; });
+  await new Promise(resolve => setTimeout(resolve, (seconds + 1) * 1000));
+  status.forEach((element, index) => { if (element.textContent === notice) element.textContent = before[index]; });
+}
 async function ai(body) {
   const { data } = await db.auth.getSession();
   const profile = body.profile || currentProfile();
   const requestBody = { ...body, profile, session_id: body.session_id || sessionId };
-  const response = await fetch('/api/ai', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeader(data.session) },
-    body: JSON.stringify(requestBody)
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw { code: result.error || 'ia' };
-  return result.text;
+  const userId = data.session?.user?.id;
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch('/api/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader(data.session) },
+      body: JSON.stringify(requestBody)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (response.ok) return result.text;
+    if (!result.retry_after || attempt > AI_RETRIES) throw { code: result.error || 'ia' };
+    await waitForAi(result.retry_after);
+    if (signedInUser?.id !== userId) throw { code: 'auth' };
+  }
 }
 async function remember(userText, assistantText) {
   if (!sessionId) return;
@@ -1016,7 +1029,7 @@ function clearPersonalUi() {
   files = []; course = ''; qs = []; i = 0; tries = 0; points = 0; weak = []; level = '';
   sessionId = null; sessionMode = 'topic'; sessionProfileSnapshot = {}; pendingStart = null; pendingOrderKey = null; accountWallet = null;
   courseCache.clear(); myCourses = []; myCoursesSource = 'none'; openCourseId = null; welcomedUserId = null;
-  try { if (previousUserId) localStorage.removeItem(coursesStorageKey(previousUserId)); } catch (e) { console.warn('courses_cache_clear_failed', String(e?.message || e)); }
+  try { if (signedInUser?.id) localStorage.removeItem(coursesStorageKey(signedInUser.id)); } catch (e) { console.warn('courses_cache_clear_failed', String(e?.message || e)); }
   applyProfile({});
   for (const page of ALL_PAGES) $(page).hidden = true;
   setNavVisible(false);

@@ -240,7 +240,7 @@ async function groq(messages, { model, maxTokens, responseFormat, temperature = 
   if (!r.ok) {
     console.error('groq_request_failed', r.status, model);
     if (r.status === 401 || r.status === 403) throw new Error('groq_credentials');
-    if (r.status === 429) throw new Error('groq_rate_limit');
+    if (r.status === 429) throw Object.assign(new Error('groq_rate_limit'), { retryAfter: Math.ceil(Number(r.headers?.get?.('retry-after'))) || 15 });
     if (r.status === 413) throw new Error('groq_too_large');
     if (r.status === 400 && model === (process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b')) throw new Error('groq_vision_model');
     throw new Error('groq_failed');
@@ -295,7 +295,7 @@ async function gemini(messages, { maxTokens, responseFormat, temperature = 0.2, 
       if (r.status === 401 || r.status === 403) throw new Error('gemini_credentials');
       if (r.status === 429) throw new Error('gemini_rate_limit');
       if (r.status === 404) throw new Error('gemini_model_not_found');
-      throw new Error('gemini_failed');
+      throw new Error(r.status >= 500 ? 'gemini_unavailable' : 'gemini_failed');
     }
     const body = await r.json().catch(() => ({}));
     const candidate = body.candidates?.[0];
@@ -322,7 +322,11 @@ function validateGenerated(text, action, count) {
   if (['direct', 'explain'].includes(action) && (typeof parsed.answer !== 'string' || !['neutre','encouragement','fierte','surprise','colere'].includes(parsed.emotion))) throw new Error('structured_output_invalid');
 }
 
+// Délai (secondes) après lequel réessayer a une chance de réussir. Une limite
+// plus longue, par exemple quotidienne, ne se résout pas en attendant.
+const MAX_RETRY_AFTER = 60;
 async function generateWithFallback(messages, options, action, count, preferGemini = false) {
+  let retryAfter = null;
   if (!preferGemini) {
     try {
       const text = await groq(messages, options);
@@ -330,6 +334,7 @@ async function generateWithFallback(messages, options, action, count, preferGemi
       return { text, provider: 'Groq' };
     } catch (error) {
       console.warn('groq_fallback_to_gemini', error.message || 'groq_failed');
+      if (error.retryAfter <= MAX_RETRY_AFTER) retryAfter = error.retryAfter;
     }
   }
   try {
@@ -338,7 +343,9 @@ async function generateWithFallback(messages, options, action, count, preferGemi
     return { text, provider: 'Gemini' };
   } catch (error) {
     console.error('ai_fallback_failed', error.message || 'gemini_failed');
-    throw new Error('ai_providers_failed');
+    if (error.message === 'gemini_unavailable') retryAfter = Math.min(retryAfter ?? 5, 5);
+    else if (error.message === 'gemini_rate_limit') retryAfter ??= 20;
+    throw Object.assign(new Error('ai_providers_failed'), { retryAfter });
   }
 }
 
@@ -560,6 +567,6 @@ module.exports = async function handler(req, res) {
     const code = ['ai_not_configured', 'ai_providers_failed'].includes(e.message) ? e.message : 'ia';
     console.error('ai_error', code);
     const status = code === 'ai_not_configured' ? 503 : 502;
-    return json(res, status, { error: code });
+    return json(res, status, { error: code, ...(e.retryAfter ? { retry_after: e.retryAfter } : {}) });
   }
 };

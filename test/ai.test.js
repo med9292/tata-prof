@@ -473,3 +473,20 @@ test('évaluation : impossible de terminer sans aucune question', async () => {
   const { res } = await callLesson({ action: 'next_question', notions: ['force'], parts: [], asked: [] }, { done: true, notions: [], q: '', a: '', source: '' });
   assert.equal(res.statusCode, 502);
 });
+
+test('IA saturée : le délai de reprise est transmis, sauf pour une limite longue', async () => {
+  const ask = async wait => {
+    setupEnv();
+    global.fetch = async url => {
+      if (String(url).startsWith('https://api.groq.com/')) return { ...response(429, {}), headers: { get: () => String(wait) } };
+      if (String(url).includes('generativelanguage')) return response(403, {});
+      return setupSupabaseFetch(url);
+    };
+    const res = result();
+    await aiHandler(appRequest({ action: 'transcribe', image: 'abc' }), res);
+    assert.equal(res.statusCode, 502);
+    return res.body.retry_after;
+  };
+  assert.equal(await ask(12), 12);
+  assert.equal(await ask(3600), undefined);
+});
