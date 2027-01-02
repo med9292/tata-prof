@@ -113,10 +113,13 @@ test('survol et lueur sur les boutons et les champs de saisie', () => {
   assert.match(css, /\.mic-button\.listening\{/);
 });
 
-test('questions directes : carte avec micro, fil de réponse et suivi dans la même vue', () => {
-  assert.match(html, /<textarea id="directQuestion"/);
-  assert.match(html, /<button id="directQuestionVoice"[^>]*class="mic-button mic-compact question-mic"/);
-  assert.match(html, /<button id="askDirect"[^>]*disabled>Obtenir ma réponse/);
+test('questions directes : carte cliquable sans champ, saisie unique dans la vue questions', () => {
+  assert.match(html, /<button id="openDirect"[^>]*class="mode-card topic-card"/);
+  assert.match(html, /Poser ma question/);
+  assert.doesNotMatch(html, /id="directQuestion"/);
+  assert.doesNotMatch(html, /id="askDirect"/);
+  assert.doesNotMatch(html, /id="directQuestionVoice"/);
+  assert.match(html, /<small id="directQuota"[^>]*>/);
   assert.match(html, /<section id="direct" class="view panel" hidden>/);
   assert.match(html, /<div id="directThread"/);
   assert.match(html, /<textarea id="directFollowup"/);
@@ -126,13 +129,15 @@ test('questions directes : carte avec micro, fil de réponse et suivi dans la m�
   assert.match(app, /field\.dispatchEvent\(new Event\('input'/);
   assert.match(app, /action: 'direct'/);
   assert.match(app, /clarification: true/);
+  assert.match(app, /\$\('openDirect'\)\.onclick/);
+  assert.match(app, /function showDirectWelcome\(\)/);
   assert.match(app, /direct-welcome/);
   assert.match(app, /Quelle question t'amène aujourd'hui/);
   assert.match(html, /Si ta demande est ambiguë, Tata Prof te posera une seule courte question/);
   assert.match(app, /directQuestions|3 questions|questions libres/);
   assert.match(app, /showView\('direct'\)/);
   assert.doesNotMatch(app, /action: 'topic'/);
-  assert.match(css, /\.question-input-row\{position:relative/);
+  assert.doesNotMatch(css, /\.question-input-row/);
   assert.match(css, /\.direct-thread\{display:grid/);
 });
 
@@ -225,12 +230,11 @@ test('accueil vocal : la salutation est prononcée après la connexion, une seul
 });
 
 test('questions directes : réponse confinée à sa vue, champ large et micro en bas à droite', () => {
-  assert.match(html, /<textarea id="directQuestion" rows="4"/);
+  assert.doesNotMatch(html, /id="directQuestion"/);
   assert.match(html, /<textarea id="directFollowup" rows="4"/);
-  assert.match(html, /id="directQuestionVoice"[^>]*question-mic/);
   assert.match(html, /id="directFollowupVoice"[^>]*question-mic/);
   assert.match(css, /\.question-mic\{position:absolute;right:8px;bottom:8px/);
-  assert.match(css, /\.question-input-row textarea\{width:100%;min-height:104px/);
+  assert.doesNotMatch(css, /\.question-input-row/);
   assert.match(css, /\.direct-compose-row textarea\{width:100%;min-height:104px/);
   // Le texte parlé (#cap) s'affiche animé sous l'avatar dans TOUTES les
   // vues : accueil, quiz, fin ET questions directes (la réponse complète
@@ -245,11 +249,10 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   assert.match(css, /#cap b\{color:var\(--gold\)\}/);
   assert.doesNotMatch(css, /#app\.happy #cap b\{color:var\(--success\)\}/);
   assert.doesNotMatch(css, /#cap b\{[^}]*var\(--success\)/);
-  // Mobile : la 3e carte « Poser une question » garde un champ pleine
-  // largeur et le bouton micro dans la carte (pas de débordement).
-  assert.match(css, /\.topic-card \.question-input-row\{grid-column:1\/-1;width:100%/);
-  assert.match(css, /\.topic-card \.question-input-row textarea\{width:100%;min-height:104px\}/);
-  assert.match(css, /\.topic-card \.card-action\{grid-column:1\/-1;grid-row:5;width:100%\}/);
+  // Mobile : la 3e carte « Poser une question » est cliquable et simple
+  // (icône, titre, description, action) — plus aucun champ sur l'accueil.
+  assert.doesNotMatch(css, /\.topic-card \.question-input-row/);
+  assert.doesNotMatch(css, /\.topic-card \.card-action\{grid-column:1\/-1/);
 });
 
 test('voix posée : repli navigateur découpé en phrases avec pauses, débit ralenti', () => {
