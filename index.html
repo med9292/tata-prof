@@ -108,7 +108,11 @@
     <p class="eyebrow">Questions directes</p>
     <h1>Pose ta question à Tata Prof</h1>
     <p class="view-intro">Une réponse claire et complète, adaptée à ton niveau — sans mini-cours ni série d’exercices imposés. Si ta demande est ambiguë, Tata Prof te posera une seule courte question pour bien te comprendre.</p>
-    <div id="directThread" class="direct-thread" aria-live="polite"></div>
+    <!-- Le fil écrit des questions-réponses est masqué : pendant la dictée,
+         seul le texte défilant (#cap) est visible. Les échanges restent
+         enregistrés dans directTurns et sont retrouvables via le bouton
+         « Télécharger mes questions et réponses (PDF) » ci-dessous. -->
+    <div id="directThread" class="direct-thread" aria-live="polite" hidden></div>
     <small id="directQuota" class="direct-quota" aria-live="polite"></small>
     <button id="directPdf" type="button" class="sec" hidden>Télécharger mes questions et réponses (PDF)</button>
     <div class="direct-compose">

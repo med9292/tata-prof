@@ -76,8 +76,10 @@ function say(text, expression = '') {
   const emotion = expressionToEmotion(expression);
   mood(emotionMood(emotion) || expression);
   // Le texte défilant se place dans la fenêtre active (accueil, leçon,
-  // quiz, fin, questions directes) et suit le tempo de la voix. La
-  // réponse directe complète reste aussi affichée dans son fil.
+  // quiz, fin, questions directes) et suit le tempo de la voix. Sur la
+  // carte questions, ce défilement est le SEUL texte visible : le fil
+  // écrit (#directThread) reste masqué, les échanges ne sont affichés
+  // qu'en document via le bouton PDF.
   speechView = activeSpeechView();
   showSpokenText(text, emotion);
   if (voice) voiceAgent.speak(text, emotion).catch(error => {
@@ -1465,7 +1467,9 @@ function updateDirectPdfButton() {
   button.disabled = !hasTurns;
 }
 // PDF de la série questions-réponses posées à Tata Prof sur cette carte,
-// dans le même style que la fiche de révision (en-tête bordeaux).
+// dans le même style que la fiche de révision (en-tête bordeaux). C'est
+// l'unique endroit où le texte complet des échanges est visible : le fil
+// écrit de la carte est masqué, seul le texte défilant (#cap) s'affiche.
 function downloadDirectPdf() {
   const turns = directTurns.filter(turn => turn.question?.trim() && turn.answer?.trim());
   const jsPDF = window.jspdf?.jsPDF;
@@ -1497,6 +1501,9 @@ function downloadDirectPdf() {
   $('directStatus').textContent = 'PDF téléchargé : tes questions et les réponses de Tata Prof.';
 }
 function renderDirectTurn(turn) {
+  // Le tour est ajouté au fil masqué (#directThread hidden) : il reste en
+  // mémoire pour le PDF et les précisions, mais n'est jamais visible à
+  // l'écran. Pendant la dictée, seul le texte défilant (#cap) s'affiche.
   const card = document.createElement('article'); card.className = 'direct-turn';
   const kind = document.createElement('span'); kind.className = 'direct-kind';
   kind.textContent = turn.kind === 'clarification' ? 'Précision — hors pack' : 'Question indépendante';
