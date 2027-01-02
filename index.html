@@ -135,7 +135,7 @@
   <section id="courses" class="view panel" hidden>
     <p class="eyebrow">Ta bibliothèque</p>
     <h1>Mes cours</h1>
-    <p class="view-intro">Retrouve tes séances enregistrées, relis les explications, réécoute Tata Prof et télécharge ta fiche de révision — même sans connexion.</p>
+    <p class="view-intro">Retrouve tes séances enregistrées et télécharge ta fiche de révision — même sans connexion.</p>
     <div class="courses-toolbar">
       <div class="courses-search">
         <label class="sr-only" for="courseSearch">Rechercher un cours</label>
@@ -159,27 +159,12 @@
       <h2 id="courseDetailTitle"></h2>
       <p id="courseDetailMeta" class="course-detail-meta"></p>
       <div class="course-detail-actions">
-        <button id="courseListen" type="button" class="mic-button mic-compact">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z"/></svg>
-          <span id="courseListenLabel">Réécouter l’explication</span>
-        </button>
         <button id="courseDownloadPdf" type="button">Télécharger la fiche PDF</button>
         <button id="courseRestart" type="button" class="sec">Recommencer le quiz</button>
         <button id="courseDelete" type="button" class="danger-button">Supprimer ce cours</button>
       </div>
       <p id="courseDetailStatus" class="wallet-status" role="status" aria-live="polite"></p>
-      <section class="course-detail-block">
-        <h3>Synthèse des notions importantes</h3>
-        <div id="courseSummary"></div>
-      </section>
-      <section class="course-detail-block">
-        <h3>Explications de Tata Prof</h3>
-        <div id="courseBody"></div>
-      </section>
-      <section class="course-detail-block">
-        <h3>Questions, réponses attendues et corrections</h3>
-        <div id="courseQuestions"></div>
-      </section>
+      <p class="course-detail-note">L’aperçu écrit du cours n’est plus affiché ici pour éviter un long défilement : télécharge la fiche PDF pour lire la synthèse, les explications, les questions et les corrections.</p>
     </article>
   </section>
 
