@@ -2,7 +2,7 @@
 // La bibliothèque « Mes cours » a son propre cache local par compte dans app.js :
 // ce service worker garantit surtout que l'application elle-même (page, scripts,
 // styles) peut se rouvrir sans connexion pour relire les cours enregistrés.
-const CACHE = 'tp8';
+const CACHE = 'tp9';
 const APP_SHELL = ['/', '/index.html', '/app.js', '/style.css', '/config.js', '/manifest.webmanifest'];
 
 self.addEventListener('install', event => {

@@ -46,10 +46,14 @@ function speechWordDelay(emotion) {
 // Écrit le texte parlé dans le bandeau `#cap` de la fenêtre active, mot à
 // mot, en couleurs bordeaux et doré (un mot doré sur quatre). Le bandeau
 // est relogé dans la fenêtre active : chaque carte garde son propre texte.
-// Le bandeau s'efface tout seul une fois la dictée terminée (dernier mot
-// + 1,2 s de lecture) : aucun texte parlé ne reste écrit en fixe sur la
-// carte. Un nouveau message annule le minuteur précédent.
-function showSpokenText(text, emotion = 'neutre') {
+// Le défilement ne démarre que lorsque la VOIX démarre réellement
+// (callback onSpeechStart de DeepgramVoice) : avant, la génération du
+// son prend quelques secondes sur le réseau, et le texte lancé tout de
+// suite arrivait ~3 s après la parole. Après la fin de la parole, le
+// texte reste affiché 20 secondes pour être relu, puis s'efface tout
+// seul. Un nouveau message annule le minuteur précédent.
+const SPOKEN_TEXT_HOLD_MS = 20000;
+function showSpokenText(text, emotion = 'neutre', { syncToSpeech = false } = {}) {
   const cap = $('cap');
   const host = $(speechView);
   if (!cap || !host) return;
@@ -58,15 +62,32 @@ function showSpokenText(text, emotion = 'neutre') {
   cap.textContent = '';
   const words = String(text).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   const delay = speechWordDelay(emotion);
-  words.forEach((word, index) => {
-    const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
-    element.textContent = `${word} `;
-    element.style.animationDelay = `${index * delay}ms`;
-    cap.append(element);
-  });
+  const renderWords = () => {
+    cap.textContent = '';
+    words.forEach((word, index) => {
+      const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
+      element.textContent = `${word} `;
+      element.style.animationDelay = `${index * delay}ms`;
+      cap.append(element);
+    });
+  };
+  const armClearTimer = () => {
+    if (spokenTextTimer) { clearTimeout(spokenTextTimer); spokenTextTimer = null; }
+    if (words.length) spokenTextTimer = setTimeout(() => clearSpokenText(), words.length * delay + SPOKEN_TEXT_HOLD_MS);
+  };
   if (spokenTextTimer) { clearTimeout(spokenTextTimer); spokenTextTimer = null; }
-  if (words.length) spokenTextTimer = setTimeout(() => clearSpokenText(), words.length * delay + 1200);
+  if (!syncToSpeech) { renderWords(); armClearTimer(); return; }
+  // Mode synchronisé : les mots n'apparaissent qu'au premier son réel.
+  // Filet de sécurité : si aucun son ne démarre (voix coupée, échec
+  // réseau), le texte s'affiche quand même après 4 s pour ne pas rester
+  // sans retour visuel, puis s'efface selon la même règle des 20 s.
+  let started = false;
+  const startNow = () => { if (started) return; started = true; renderWords(); armClearTimer(); };
+  speechStartWaiters.add(startNow);
+  setTimeout(startNow, 4000);
 }
+const speechStartWaiters = new Set();
+function notifySpeechStarted() { for (const waiter of [...speechStartWaiters]) { speechStartWaiters.delete(waiter); waiter(); } }
 function clearSpokenText() {
   if (spokenTextTimer) { clearTimeout(spokenTextTimer); spokenTextTimer = null; }
   const cap = $('cap');
@@ -86,9 +107,10 @@ function say(text, expression = '') {
   // quiz, fin, questions directes) et suit le tempo de la voix. Sur la
   // carte questions, ce défilement est le SEUL texte visible : le fil
   // écrit (#directThread) reste masqué, les échanges ne sont affichés
-  // qu'en document via le bouton PDF.
+  // qu'en document via le bouton PDF. Le défilement est synchronisé sur
+  // le vrai départ du son (syncToSpeech) et reste 20 s après la parole.
   speechView = activeSpeechView();
-  showSpokenText(text, emotion);
+  showSpokenText(text, emotion, { syncToSpeech: true });
   if (voice) voiceAgent.speak(text, emotion).catch(error => {
     console.error('voice_speech_failed', String(error?.message || error));
     setVoiceStatus('Connexion vocale nécessaire', 'error');
@@ -947,6 +969,7 @@ class DeepgramVoice {
     const url = URL.createObjectURL(blob);
     const media = new Audio(url);
     this.media = media;
+    media.onplaying = () => notifySpeechStarted();
     media.onended = () => { URL.revokeObjectURL(url); if (this.media === media) { this.media = null; $('app').classList.remove('talk'); } };
     media.onerror = () => { URL.revokeObjectURL(url); if (this.media === media) this.media = null; };
     await media.play();
@@ -997,7 +1020,7 @@ class DeepgramVoice {
       await new Promise(resolve => {
         const source = this.audio.createBufferSource(); source.buffer = decoded; source.connect(this.audio.destination);
         source.onended = () => { if (this.source === source) this.stopPlayback(); resolve(); };
-        this.source = source; source.start(); $('app').classList.add('talk');
+        this.source = source; source.start(); $('app').classList.add('talk'); notifySpeechStarted();
       });
       return;
     }
@@ -1026,7 +1049,7 @@ class DeepgramVoice {
       utterance.lang = isArabic ? 'ar-SA' : 'fr-FR';
       if (arabicVoice) utterance.voice = arabicVoice;
       utterance.pitch = delivery.pitch; utterance.rate = delivery.rate;
-      if (index === 0) utterance.onstart = () => setVoiceStatus(isArabic ? 'Voix arabe du navigateur active' : 'Voix du navigateur active', 'connected');
+      if (index === 0) utterance.onstart = () => { setVoiceStatus(isArabic ? 'Voix arabe du navigateur active' : 'Voix du navigateur active', 'connected'); notifySpeechStarted(); };
       utterance.onerror = event => { if (event?.error !== 'interrupted' && event?.error !== 'canceled') setVoiceStatus('Synthèse vocale indisponible pour cette langue.', 'error'); };
       window.speechSynthesis.speak(utterance);
     });
@@ -1708,7 +1731,7 @@ function setTutorBusy(busy, message = '') {
 function speakLesson(text, emotion = 'encouragement') {
   mood(emotionMood(emotion));
   speechView = activeSpeechView();
-  showSpokenText(text, emotion);
+  showSpokenText(text, emotion, { syncToSpeech: true });
   if (voice) voiceAgent.speak(text, emotion).catch(error => console.error('voice_speech_failed', String(error?.message || error)));
 }
 function openLesson() {
