@@ -61,7 +61,7 @@
           <svg viewBox="0 0 24 24"><path d="M6 2.75h8l4 4v14.5H6a2 2 0 0 1-2-2v-14a2.5 2.5 0 0 1 2-2.5Z"/><path d="M14 3v5h5M8 13h8M8 17h6"/></svg>
         </span>
         <span class="mode-title">Importer un cours PDF</span>
-        <span class="mode-description">Tata Prof explique ton cours et te pose des questions.</span>
+        <span class="mode-description">Une leçon par crédit. Si ton PDF en contient plusieurs, tu choisis laquelle réviser.</span>
         <span class="mode-action">Choisir un fichier <span aria-hidden="true">→</span></span>
         <input id="file" type="file" accept="application/pdf,image/*" multiple hidden>
       </label>
@@ -71,9 +71,13 @@
           <svg viewBox="0 0 24 24"><path d="M4 7h3l1.5-2h7L17 7h3a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 7Z"/><circle cx="12" cy="13" r="4"/></svg>
         </span>
         <span class="mode-title">Photographier un cours</span>
-        <span class="mode-description">Prends en photo une page, une leçon ou un exercice.</span>
-        <button id="cameraButton" type="button" class="card-action">Ouvrir l’appareil photo <span aria-hidden="true">→</span></button>
+        <span class="mode-description">Photographie toutes les pages de ta leçon : 1 seul crédit pour la leçon complète.</span>
+        <div class="photo-actions">
+          <button id="cameraButton" type="button" class="card-action"><span id="cameraLabel">Ouvrir l’appareil photo</span> <span aria-hidden="true">→</span></button>
+          <button id="galleryButton" type="button" class="card-action">Choisir dans la galerie <span aria-hidden="true">→</span></button>
+        </div>
         <input id="camera" type="file" accept="image/*" capture="environment" hidden>
+        <input id="gallery" type="file" accept="image/*" multiple hidden>
       </div>
 
       <div class="mode-card topic-card">
@@ -95,6 +99,13 @@
     </div>
 
     <div id="names" class="file-names" aria-live="polite"></div>
+    <ol id="photoPages" class="photo-pages" aria-label="Pages photographiées" hidden></ol>
+    <div id="lessonChoice" class="lesson-choice" hidden>
+      <h2>Quelle leçon veux-tu réviser ?</h2>
+      <p>Ton document contient plusieurs leçons. Un crédit correspond à une seule leçon.</p>
+      <div id="lessonOptions" class="lesson-options"></div>
+    </div>
+    <p id="readStatus" class="file-names" role="status" aria-live="polite"></p>
     <div class="session-actions">
       <button id="go" disabled>Commencer la révision</button>
     </div>

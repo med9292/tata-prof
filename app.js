@@ -975,6 +975,7 @@ function clearPersonalUi() {
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
   $('answerVoice').classList.remove('listening'); const micReset = $('answerVoiceLabel'); if (micReset) micReset.textContent = 'Parler à Tata Prof'; $('answerVoice').disabled = false;
   $('lessonText').textContent = ''; $('lessonPanel').open = false; $('lessonPanel').hidden = true;
+  selectFiles([]); $('lessonOptions').replaceChildren();
   $('score').textContent = ''; $('bilan').textContent = ''; $('next').hidden = true;
   $('progressSummary').replaceChildren(); $('resultsList').replaceChildren(); $('coursesList').replaceChildren();
   $('purchaseHistory').replaceChildren(); $('creditHistory').replaceChildren();
@@ -1014,18 +1015,55 @@ db.auth.onAuthStateChange((event, session) => {
   }, 0);
 });
 
-function updateCourseInputs() {
-  $('names').textContent = files.map(file => file.name).join(', ');
-  $('go').disabled = !files.length;
+const MAX_PHOTOS = 12;
+const isPhoto = file => file.type !== 'application/pdf';
+let lessonOptions = null, photoUrls = [];
+function renderPhotoPages() {
+  photoUrls.forEach(url => URL.revokeObjectURL(url));
+  const photos = files.filter(isPhoto);
+  photoUrls = photos.map(file => URL.createObjectURL(file));
+  $('photoPages').hidden = !photos.length;
+  $('photoPages').replaceChildren(...photos.map((file, index) => {
+    const item = document.createElement('li'), image = document.createElement('img'), remove = document.createElement('button');
+    image.src = photoUrls[index]; image.alt = `Page ${index + 1}`;
+    remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', `Retirer la page ${index + 1}`);
+    remove.onclick = () => selectFiles(files.filter(other => other !== file));
+    item.append(image, `Page ${index + 1}`, remove);
+    return item;
+  }));
+  $('cameraLabel').textContent = photos.length ? 'Ajouter une autre page' : 'Ouvrir l’appareil photo';
 }
-$('file').onchange = event => { files = [...event.target.files]; updateCourseInputs(); event.target.value = ''; };
-$('camera').onchange = event => { if (event.target.files?.length) files = [...files, ...event.target.files]; updateCourseInputs(); event.target.value = ''; };
+function updateCourseInputs() {
+  const photos = files.filter(isPhoto).length;
+  const names = files.filter(file => !isPhoto(file)).map(file => file.name);
+  if (photos) names.push(`${photos} page${photos > 1 ? 's' : ''} photographiée${photos > 1 ? 's' : ''} : 1 seul crédit pour la leçon`);
+  $('names').textContent = names.join(', ');
+  renderPhotoPages();
+  $('lessonChoice').hidden = !lessonOptions;
+  $('go').disabled = !!lessonOptions || (!files.length && !pendingStart);
+}
+function selectFiles(next) {
+  const photos = next.filter(isPhoto);
+  files = next.filter(file => !isPhoto(file) || photos.indexOf(file) < MAX_PHOTOS);
+  lessonOptions = null; pendingStart = null;
+  $('readStatus').textContent = photos.length > MAX_PHOTOS ? `Maximum ${MAX_PHOTOS} photos par leçon : seules les ${MAX_PHOTOS} premières sont gardées.` : '';
+  updateCourseInputs();
+}
+function addPhotos(event) {
+  const added = [...event.target.files];
+  event.target.value = '';
+  if (added.length) selectFiles([...files.filter(isPhoto), ...added]);
+}
+$('file').onchange = event => { const chosen = [...event.target.files]; event.target.value = ''; if (chosen.length) selectFiles(chosen); };
+$('camera').onchange = addPhotos;
+$('gallery').onchange = addPhotos;
 $('cameraButton').onclick = () => $('camera').click();
+$('galleryButton').onclick = () => $('gallery').click();
 $('directQuestion').addEventListener('input', () => { $('askDirect').disabled = !$('directQuestion').value.trim(); });
 $('directFollowup').addEventListener('input', () => { $('askFollowup').disabled = !$('directFollowup').value.trim(); });
 $('again').addEventListener('click', () => {
-  files = []; $('camera').value = ''; $('lessonPanel').hidden = true; $('lessonPanel').open = false;
-  sessionId = null; $('names').textContent = ''; updateCourseInputs(); showView('home');
+  $('lessonPanel').hidden = true; $('lessonPanel').open = false;
+  sessionId = null; selectFiles([]); showView('home');
 });
 $('voice').onclick = () => {
   voice = !voice; $('voice').textContent = voice ? 'Couper la voix' : 'Activer la voix'; $('voice').setAttribute('aria-pressed', String(voice));
@@ -1044,39 +1082,84 @@ async function toJpeg(file) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', 0.75).split(',')[1];
 }
+// Transcriptions déjà faites : si une page échoue, réessayer ne relit pas les autres.
+const photoTranscripts = new WeakMap();
 async function readCourse(userId = signedInUser?.id) {
   if (!userId || signedInUser?.id !== userId) return '';
-  let text = '', images = [];
-  const topic = '';
+  const pages = [];
+  let photoCount = 0, scanCount = 0, skippedPages = 0;
   for (const file of files) {
     if (signedInUser?.id !== userId) return '';
-    if (file.type === 'application/pdf') {
-      const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-      for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 40); pageNumber++) {
-        const page = await pdf.getPage(pageNumber), pageText = (await page.getTextContent()).items.map(item => item.str).join(' ').trim();
-        if (pageText.length > 80) text += `[Page ${pageNumber}]\n${pageText}\n\n`;
-        else if (images.length < 12) {
-          const viewport = page.getViewport({ scale: 1.6 }), canvas = document.createElement('canvas');
-          canvas.width = viewport.width; canvas.height = viewport.height;
-          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-          if (blob) images.push({ file: blob, page: pageNumber, label: `Page ${pageNumber}` });
-        }
-      }
-    } else images.push({ file, page: '', label: file.name || 'Photo envoyée' });
+    if (isPhoto(file)) { pages.push({ label: `Page ${++photoCount}`, page: '', image: file }); continue; }
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    skippedPages += Math.max(0, pdf.numPages - 40);
+    for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 40); pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const pageText = (await page.getTextContent()).items.map(item => item.str + (item.hasEOL ? '\n' : ' ')).join('').trim();
+      const label = `Page ${pageNumber}`;
+      if (pageText.length > 80) { pages.push({ label, text: pageText }); continue; }
+      if (scanCount >= 12) { skippedPages++; continue; }
+      const viewport = page.getViewport({ scale: 1.6 }), canvas = document.createElement('canvas');
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      if (blob) { scanCount++; pages.push({ label, page: pageNumber, image: blob }); }
+    }
   }
+  const images = pages.filter(page => page.image);
   for (let index = 0; index < images.length; index++) {
+    const page = images[index];
+    $('readStatus').textContent = `Lecture de la page ${index + 1} sur ${images.length}…`;
+    page.text = photoTranscripts.get(page.image);
+    if (page.text) continue;
+    const imageData = await toJpeg(page.image);
     if (signedInUser?.id !== userId) return '';
-    const image = images[index];
-    const imageData = await toJpeg(image.file);
+    page.text = await ai({ action: 'transcribe', mode: 'photo', image: imageData, page: page.page, profile: sessionProfileSnapshot });
     if (signedInUser?.id !== userId) return '';
-    const transcribed = await ai({ action: 'transcribe', mode: 'photo', image: imageData, page: image.page, profile: sessionProfileSnapshot });
-    if (signedInUser?.id !== userId) return '';
-    text += `[${image.label}]\n${transcribed}\n\n`;
+    photoTranscripts.set(page.image, page.text);
   }
-  return text.slice(0, 60000);
+  $('readStatus').textContent = skippedPages ? `Document trop long : ${skippedPages} page${skippedPages > 1 ? 's' : ''} non lue${skippedPages > 1 ? 's' : ''}.` : '';
+  return pages.map(page => `[${page.label}]\n${page.text}\n\n`).join('').slice(0, 300000);
 }
-
+// Une leçon qui commence au milieu d'une page garde la référence de cette page.
+function lessonText(fullCourse, lesson) {
+  const text = fullCourse.slice(lesson.start, lesson.end);
+  const label = /^\s*\[Page \d+\]/.test(text) ? '' : (fullCourse.slice(0, lesson.start).match(/\[Page \d+\]/g) || []).pop();
+  return `${label ? `${label}\n` : ''}${text}`.trim().slice(0, 60000);
+}
+function setHomeBusy(busy) {
+  for (const element of [document.querySelector('.mode-grid'), $('photoPages'), $('lessonChoice')]) element.inert = busy;
+  if (busy) $('go').disabled = true; else updateCourseInputs();
+}
+async function startLesson(fullCourse, lesson, userId) {
+  course = lessonText(fullCourse, lesson);
+  $('readStatus').textContent = 'Tata Prof prépare tes questions…';
+  qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
+  if (signedInUser?.id !== userId) return;
+  if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
+  const title = (lesson.title || files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
+  lessonOptions = null; $('readStatus').textContent = '';
+  await prepareAndStartSession({ title, level, course, questions: qs, mode: sessionMode, profile: sessionProfileSnapshot, userId });
+}
+function showLessonChoice(fullCourse, lessons, userId) {
+  lessonOptions = lessons;
+  $('lessonOptions').replaceChildren(...lessons.map(lesson => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'sec'; button.textContent = lesson.title;
+    button.onclick = async () => {
+      if (signedInUser?.id !== userId) return;
+      if (voice) voiceAgent.unlockAudio();
+      setHomeBusy(true);
+      try { await startLesson(fullCourse, lesson, userId); }
+      catch (error) { if (signedInUser?.id === userId) { $('readStatus').textContent = ''; fail(error); } }
+      finally { setHomeBusy(false); }
+    };
+    return button;
+  }));
+  updateCourseInputs();
+  $('lessonChoice').scrollIntoView({ block: 'center' });
+  say(`J’ai trouvé ${lessons.length} leçons différentes. Un crédit, c’est une seule leçon. Choisis celle que tu veux réviser.`);
+}
 
 function updateDirectQuota() {
   const el = $('directQuota'); if (!el) return;
@@ -1157,22 +1240,22 @@ $('go').onclick = async () => {
   }
   if (!files.length) return;
   if (accountWallet && accountWallet.free_experience_used && Number(accountWallet.credits_balance) <= 0) return showInsufficientCredits();
-  $('go').disabled = true; level = savedProfile.level;
-  sessionMode = files.some(file => file.type.startsWith('image/')) && !files.some(file => file.type === 'application/pdf') ? 'photo' : 'document';
+  level = savedProfile.level;
+  sessionMode = files.every(isPhoto) ? 'photo' : 'document';
   sessionProfileSnapshot = { ...savedProfile, level };
+  setHomeBusy(true);
   try {
     $('lessonPanel').hidden = true; $('lessonPanel').open = false;
     say('Je lis ton cours. Je n’utiliserai que les éléments visibles ou lisibles.');
-    course = await readCourse(userId); if (signedInUser?.id !== userId) return;
-    if (!course.trim()) throw new Error('empty_course');
-    qs = parse(await ai({ action: 'questions', mode: sessionMode, course, level, n: QUESTION_COUNT, profile: sessionProfileSnapshot }));
+    const fullCourse = await readCourse(userId); if (signedInUser?.id !== userId) return;
+    if (!fullCourse.trim()) throw new Error('empty_course');
+    const { lessons } = parse(await ai({ action: 'lessons', course: fullCourse, profile: sessionProfileSnapshot }));
     if (signedInUser?.id !== userId) return;
-    const title = (files.map(file => file.name).join(', ') || 'Révision').slice(0, 120);
-    if (!Array.isArray(qs) || !qs.length) throw new Error('empty_questions');
-    if (signedInUser?.id !== userId) return;
-    await prepareAndStartSession({ title, level, course, questions: qs, mode: sessionMode, profile: sessionProfileSnapshot, userId });
-  } catch (error) { if (signedInUser?.id === userId) fail(error); }
-  finally { $('go').disabled = !pendingStart && !files.length; }
+    if (!Array.isArray(lessons) || !lessons.length) throw new Error('empty_lessons');
+    if (lessons.length > 1) return showLessonChoice(fullCourse, lessons, userId);
+    await startLesson(fullCourse, lessons[0], userId);
+  } catch (error) { if (signedInUser?.id === userId) { $('readStatus').textContent = ''; fail(error); } }
+  finally { setHomeBusy(false); }
 };
 function lock(locked) { $('send').disabled = $('idk').disabled = locked; }
 function ask() {
