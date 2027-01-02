@@ -490,3 +490,21 @@ test('IA saturée : le délai de reprise est transmis, sauf pour une limite long
   assert.equal(await ask(12), 12);
   assert.equal(await ask(3600), undefined);
 });
+
+test('correction : au premier essai raté, la valeur attendue n’est jamais affichée', async () => {
+  const body = { action: 'grade', course: 'U = R × I', q: 'U = 12 V et R = 6 Ω. Calcule I.', a: 'I = 12 / 6 = 2 A', answer: '72 A' };
+  const reply = { correct: false, message: 'Pardon ?! Tu as multiplié. Divise 12 V par 6 Ω, tu obtiendras 2 A. Réessaie !', emotion: 'surprise' };
+  const first = await callLesson(body, reply);
+  assert.equal(first.data.message, 'Pardon ?! Tu as multiplié. Réessaie !');
+  const last = await callLesson({ ...body, last: true }, reply);
+  assert.match(last.data.message, /2 A/);
+});
+
+test('leçons : les sections d’un même chapitre sont réunies, les autres restent séparées', async () => {
+  const course = '[Page 1]\nLa loi d’Ohm.\n[Page 2]\nPuissance électrique.\n[Page 3]\nLa Révolution française.\n';
+  const { data } = await callLesson({ action: 'lessons', course }, { lessons: [
+    { chapter: 'Électricité', title: 'Loi d’Ohm', start_block: 1 }, { chapter: 'électricité ', title: 'Puissance', start_block: 2 }, { chapter: 'Révolution française', title: '1789', start_block: 3 }
+  ] });
+  assert.deepEqual(data.lessons.map(lesson => lesson.title), ['Électricité', '1789']);
+  assert.match(course.slice(data.lessons[0].start, data.lessons[0].end), /Puissance électrique/);
+});

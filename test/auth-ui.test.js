@@ -172,7 +172,7 @@ test('réécoute Mes cours : audio stocké dans Supabase, uniquement pour les co
   assert.match(app, /courseAudioPath\(userId, sessionId\)/);
   assert.ok(app.includes('${userId}/${sessionId}.mp3'), 'chemin audio par compte');
   assert.match(app, /async function ensureCourseAudio\(item, userId = signedInUser\?\.id\)/);
-  assert.match(app, /fetchSpeechBuffer\(text, profile\.language, 'encouragement'\)/);
+  assert.match(app, /fetchSpeechBuffer\(chunk, profile\.language, 'encouragement'\)/);
   assert.match(app, /storage\.from\(COURSE_AUDIO_BUCKET\)\.upload\(path, blob, \{ contentType: 'audio\/mpeg', upsert: true/);
   assert.match(app, /\.upsert\(row, \{ onConflict: 'session_id' \}\)/);
   assert.match(app, /createSignedUrl\(info\.storage_path, 3600\)/);
@@ -266,7 +266,7 @@ test('réponse orale garantie : la réponse directe est toujours prononcée, mê
   // Si le contexte reste muet, le même audio est lu via un élément média.
   assert.match(app, /await this\.playAudioBlob\(new Blob\(\[buffer\], \{ type: 'audio\/mpeg' \}\)\);/);
   // Si Deepgram échoue, la voix du navigateur prend le relais au lieu du silence.
-  assert.match(app, /deepgram_tts_failed[\s\S]{0,300}this\.speakWithBrowser\(text, profile\.language, voiceEmotion\);/);
+  assert.match(app, /deepgram_tts_failed[\s\S]{0,300}this\.speakWithBrowser\(chunks\.slice\(index\)\.join\(' '\), profile\.language, voiceEmotion\);/);
   // La question directe prononce bien sa réponse avec l'émotion renvoyée par l'IA.
   assert.match(app, /say\(result\.answer, VOICE_EMOTIONS\.includes\(result\.emotion\) \? result\.emotion : 'encouragement'\);/);
 });

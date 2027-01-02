@@ -554,10 +554,14 @@ async function ensureCourseAudio(item, userId = signedInUser?.id) {
   const profile = currentProfile();
   const fresh = !!(info && info.storage_path && info.audio_text === text && info.language === profile.language);
   if (fresh) return info;
-  const buffer = await voiceAgent.fetchSpeechBuffer(text, profile.language, 'encouragement');
-  if (!buffer) throw new Error('voice_language_unsupported');
+  const buffers = [];
+  for (const chunk of speechChunks(text)) {
+    const buffer = await voiceAgent.fetchSpeechBuffer(chunk, profile.language, 'encouragement');
+    if (!buffer) throw new Error('voice_language_unsupported');
+    buffers.push(buffer);
+  }
   const path = courseAudioPath(userId, item.id);
-  const blob = new Blob([buffer], { type: 'audio/mpeg' });
+  const blob = new Blob(buffers, { type: 'audio/mpeg' });
   const { error: uploadError } = await db.storage.from(COURSE_AUDIO_BUCKET).upload(path, blob, { contentType: 'audio/mpeg', upsert: true, cacheControl: '3600' });
   if (uploadError) throw uploadError;
   const row = { session_id: item.id, user_id: userId, storage_path: path, emotion: 'encouragement', language: profile.language, char_count: text.length, byte_size: blob.size, audio_text: text, updated_at: new Date().toISOString() };
@@ -653,7 +657,9 @@ function answerLine(q) {
 const PDF_SYMBOLS = { '≤': '<=', '≥': '>=', '≠': '!=', '≈': '~', '→': '->', '⇒': '=>', '←': '<-', '⇌': '<=>', '√': 'racine de ', '∞': 'infini', '−': '-', '∑': 'somme ', '∫': 'intégrale ', '∈': ' appartient à ', 'Δ': 'Delta ', '∆': 'Delta ', 'π': 'pi', 'λ': 'lambda', 'θ': 'thêta', 'α': 'alpha', 'β': 'bêta', 'γ': 'gamma', 'ω': 'oméga', 'Ω': 'ohm', 'ρ': 'rho', 'σ': 'sigma', 'μ': 'µ', 'ε': 'epsilon', 'φ': 'phi' };
 function pdfText(text) {
   const digits = '₀₁₂₃₄₅₆₇₈₉', powers = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-  return String(text || '').replace(/[₀-₉]/g, c => digits.indexOf(c)).replace(/[⁻⁰⁴-⁹¹²³]+/g, run => /^[¹²³]$/.test(run) ? run : `^${[...run].map(c => c === '⁻' ? '-' : powers.indexOf(c)).join('')}`).replace(/./gu, c => PDF_SYMBOLS[c] ?? c);
+  return String(text || '').replace(/[₀-₉]/g, c => digits.indexOf(c)).replace(/[⁻⁰⁴-⁹¹²³]+/g, run => /^[¹²³]$/.test(run) ? run : `^${[...run].map(c => c === '⁻' ? '-' : powers.indexOf(c)).join('')}`).replace(/[\u2000-\u200a\u202f\u205f]/g, ' ').replace(/[\u2010\u2011]/g, '-').replace(/./gu, c => PDF_SYMBOLS[c] ?? c)
+    // Un seul caractère inconnu suffit à fausser la largeur de toute la ligne.
+    .replace(/[^\n\x20-\x7e\u00a0-\u00ffŒœŠšŽžŸƒˆ˜–—‘’‚“”„†‡•…‰‹›€™\u0600-\u06ff]/gu, '');
 }
 function downloadCoursePdf(item) {
   const jsPDF = window.jspdf?.jsPDF;
@@ -832,6 +838,18 @@ function pcm16(input) {
   for (let index = 0; index < input.length; index++) output[index] = Math.max(-1, Math.min(1, input[index])) * 0x7fff;
   return new Uint8Array(output.buffer);
 }
+// Un long texte d'un seul bloc dépasse le délai du service vocal : il est
+// envoyé par groupes de phrases, lus à la suite.
+function speechChunks(text, size = 450) {
+  const chunks = [];
+  for (const sentence of String(text).replace(/\s+/g, ' ').trim().split(/(?<=[.!?…])\s+/)) {
+    for (let start = 0; start < sentence.length; start += 1000) {
+      const piece = sentence.slice(start, start + 1000), last = chunks.length - 1;
+      if (last >= 0 && chunks[last].length + piece.length < size) chunks[last] += ` ${piece}`; else chunks.push(piece);
+    }
+  }
+  return chunks;
+}
 class DeepgramVoice {
   constructor() { this.audio = null; this.source = null; this.requestId = 0; this.recorder = null; this.stream = null; this.chunks = []; }
   unlockAudio() {
@@ -889,33 +907,51 @@ class DeepgramVoice {
     // Français : voix Deepgram émotionnelle. Arabe : voix arabe du navigateur
     // (Deepgram Flux n'a pas de voix arabe) — la réponse est donc toujours dite.
     if (profile.language !== 'Français') return this.speakWithBrowser(text, profile.language, voiceEmotion);
+    const chunks = speechChunks(text);
+    const load = index => {
+      if (index >= chunks.length) return null;
+      const request = this.fetchSpeechBuffer(chunks[index], profile.language, voiceEmotion);
+      request.catch(() => {});
+      return request;
+    };
+    let index = 0, next = load(0);
     try {
-      const buffer = await this.fetchSpeechBuffer(text, profile.language, voiceEmotion);
-      if (!buffer) return this.speakWithBrowser(text, profile.language, voiceEmotion);
-      if (requestId !== this.requestId || !voice) return;
-      // La réponse DOIT être prononcée : on attend que le contexte audio soit
-      // en marche, puis on lit le buffer. Si le contexte reste muet, on lit le
-      // même audio via un élément média (toujours audible sur mobile).
-      const running = await this.ensureAudioRunning();
-      if (requestId !== this.requestId || !voice) return;
-      if (running) {
-        const decoded = await this.audio.decodeAudioData(buffer.slice(0));
+      for (; index < chunks.length; index++) {
+        const buffer = await next;
         if (requestId !== this.requestId || !voice) return;
-        const source = this.audio.createBufferSource(); source.buffer = decoded; source.connect(this.audio.destination);
-        source.onended = () => { if (this.source === source) this.stopPlayback(); };
-        this.source = source; source.start(); $('app').classList.add('talk');
-      } else {
-        await this.playAudioBlob(new Blob([buffer], { type: 'audio/mpeg' }));
-        if (requestId !== this.requestId || !voice) { this.clearAudio(); return; }
+        if (!buffer) return this.speakWithBrowser(chunks.slice(index).join(' '), profile.language, voiceEmotion);
+        next = load(index + 1);
+        setVoiceStatus('Voix Deepgram Flux · Brigitte active', 'connected');
+        await this.playBuffer(buffer, requestId);
+        if (requestId !== this.requestId || !voice) return;
       }
-      setVoiceStatus('Voix Deepgram Flux · Brigitte active', 'connected');
     } catch (error) {
       if (requestId === this.requestId) {
         console.error('deepgram_tts_failed', String(error?.message || error));
         // Dernier recours : la voix du navigateur, pour ne jamais rester muet.
-        this.speakWithBrowser(text, profile.language, voiceEmotion);
+        this.speakWithBrowser(chunks.slice(index).join(' '), profile.language, voiceEmotion);
       }
     }
+  }
+  // Se termine à la fin de la lecture. Sur mobile, un contexte audio suspendu
+  // reste muet : le même son passe alors par un élément média.
+  async playBuffer(buffer, requestId) {
+    const running = await this.ensureAudioRunning();
+    if (requestId !== this.requestId || !voice) return;
+    if (running) {
+      const decoded = await this.audio.decodeAudioData(buffer.slice(0));
+      if (requestId !== this.requestId || !voice) return;
+      await new Promise(resolve => {
+        const source = this.audio.createBufferSource(); source.buffer = decoded; source.connect(this.audio.destination);
+        source.onended = () => { if (this.source === source) this.stopPlayback(); resolve(); };
+        this.source = source; source.start(); $('app').classList.add('talk');
+      });
+      return;
+    }
+    await this.playAudioBlob(new Blob([buffer], { type: 'audio/mpeg' }));
+    if (requestId !== this.requestId || !voice) { this.clearAudio(); return; }
+    const media = this.media;
+    if (media) await new Promise(resolve => { media.addEventListener('ended', resolve); media.addEventListener('error', resolve); media.addEventListener('pause', resolve); });
   }
   speakWithBrowser(text, language, emotion = 'neutre') {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
