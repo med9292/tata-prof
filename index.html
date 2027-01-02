@@ -107,7 +107,11 @@
   <section id="direct" class="view panel" hidden>
     <p class="eyebrow">Questions directes</p>
     <h1>Pose ta question à Tata Prof</h1>
-    <p class="view-intro">Une réponse claire et complète, adaptée à ton niveau — sans mini-cours ni série d’exercices imposés. Si ta demande est ambiguë, Tata Prof te posera une seule courte question pour bien te comprendre.</p>
+    <!-- Bienvenue visible de la carte questions (phrase validée par
+         l'utilisateur) : elle remplace l'ancien long texte qui répétait
+         la description de la carte d'accueil. Le fil écrit ci-dessous
+         reste masqué ; seul le texte défilant parlé s'affiche ensuite. -->
+    <p id="directWelcomeText" class="direct-welcome direct-welcome-visible">Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre ? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi.</p>
     <!-- Le fil écrit des questions-réponses est masqué : pendant la dictée,
          seul le texte défilant (#cap) est visible. Les échanges restent
          enregistrés dans directTurns et sont retrouvables via le bouton

@@ -75,9 +75,15 @@ test('profil, cours et progression sont chargés ou écrits avec l’identifiant
 test('accueil : une seule salutation, accordée selon le genre du profil', () => {
   assert.doesNotMatch(html, /Bienvenue dans ton espace/);
   // Plus de titre fixe à l'accueil : seule la salutation parlée/animée
-  // (« Bonjour <prénom>, prêt(e)… ») apparaît, sous l'avatar.
+  // (« Bonjour <prénom>, prêt(e)… ») apparaît, sous l'avatar. Le mot
+  // « Bonjour » reste donc absent de la section accueil — mais il est
+  // autorisé dans la bienvenue visible de la carte questions
+  // (#directWelcomeText, phrase validée par l'utilisateur).
   assert.doesNotMatch(html, /id="welcomeTitle"/);
-  assert.doesNotMatch(html, /Bonjour/g);
+  const homeStart = html.indexOf('<section id="home"');
+  const homeEnd = html.indexOf('</section>', homeStart);
+  assert.ok(homeStart >= 0 && homeEnd > homeStart, 'la section d’accueil existe');
+  assert.doesNotMatch(html.slice(homeStart, homeEnd), /Bonjour/g);
   assert.doesNotMatch(app, /welcomeTitle/);
   assert.doesNotMatch(css, /#welcomeTitle/);
   assert.match(html, /<label for="profileGender">/);
@@ -133,9 +139,17 @@ test('questions directes : carte cliquable sans champ, saisie unique dans la vue
   assert.match(app, /clarification: true/);
   assert.match(app, /\$\('openDirect'\)\.onclick/);
   assert.match(app, /function showDirectWelcome\(\)/);
-  assert.match(app, /direct-welcome/);
-  assert.match(app, /Quelle question t'amène aujourd'hui/);
-  assert.match(html, /Si ta demande est ambiguë, Tata Prof te posera une seule courte question/);
+  assert.match(html, /direct-welcome/);
+  assert.match(css, /\.direct-welcome\{margin:0;padding:14px 16px/);
+  // Bienvenue visible validée par l'utilisateur : elle remplace l'ancien
+  // long texte répété de la carte d'accueil, et l'ancien message
+  // dynamique caché dans le fil masqué ne doit plus être créé.
+  assert.match(html, /<p id="directWelcomeText" class="direct-welcome direct-welcome-visible">Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre \? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi\.<\/p>/);
+  assert.doesNotMatch(html, /Une réponse claire et complète, adaptée à ton niveau/);
+  assert.doesNotMatch(html, /Si ta demande est ambiguë, Tata Prof te posera une seule courte question/);
+  assert.doesNotMatch(app, /Quelle question t'amène aujourd'hui/);
+  assert.match(app, /const welcome = \$\('directWelcomeText'\);/);
+  assert.match(css, /\.direct-welcome-visible\{margin:0 0 14px\}/);
   assert.match(app, /directQuestions|3 questions|questions libres/);
   assert.match(app, /showView\('direct'\)/);
   assert.doesNotMatch(app, /action: 'topic'/);

@@ -1539,17 +1539,12 @@ async function askDirectQuestion(question, { clarification = false } = {}) {
   }
 }
 function showDirectWelcome() {
-  if (directTurns.length || $('directThread').children.length) return;
-  const firstName = String(currentProfile().display_name || '').trim().split(/\s+/)[0];
-  const greetings = [
-    `Bonjour${firstName ? ` ${firstName}` : ''} ! Quelle question t'amène aujourd'hui ? Dis-moi ce que tu ne comprends pas, je suis là pour t'aider à progresser.`,
-    `Salut${firstName ? ` ${firstName}` : ''} ! Tu veux comprendre quelque chose ou apprendre une notion ? Pose ta question, je m'occupe du reste.`,
-    `Me revoilà${firstName ? `, ${firstName}` : ''} ! Parle-moi de ce qui te bloque : une question, un exercice, une notion à apprendre… on y va ensemble.`
-  ];
-  const welcome = document.createElement('p');
-  welcome.className = 'direct-welcome';
-  welcome.textContent = greetings[Math.floor(Math.random() * greetings.length)];
-  $('directThread').append(welcome);
+  // La bienvenue est maintenant un texte fixe visible dans la page
+  // (#directWelcomeText, phrase validée par l'utilisateur). L'ancien
+  // message dynamique était ajouté au fil écrit, désormais masqué :
+  // il ne doit plus être créé, pour éviter tout doublon invisible.
+  const welcome = $('directWelcomeText');
+  if (welcome && !welcome.textContent.trim()) welcome.textContent = 'Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre ? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi.';
 }
 if ($('openDirect')) $('openDirect').onclick = () => {
   showView('direct');
