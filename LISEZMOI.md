@@ -27,6 +27,10 @@ L’accueil propose les modes PDF, photo et thème, avec une navigation mobile p
 
 Les migrations `20261231140452_profiles_credits_and_results` et `20261231140743_add_results_and_ledger_indexes` sont appliquées sur le projet Supabase `nxqswbolglqqqyhqmgjw`. Les commandes d’achat restent en attente : aucun prestataire de paiement n’a été choisi et les crédits ne sont jamais ajoutés sans confirmation serveur vérifiée. Les diagnostics signalent encore la protection des mots de passe compromis désactivée; `create_course_order` et `start_course` sont des RPC `SECURITY DEFINER` intentionnelles, limitées à l’utilisateur authentifié et à ses propres lignes. Un test fonctionnel complet doit encore être fait avec un compte élève authentifié sur le déploiement de test.
 
+## Une leçon par crédit
+
+L’élève peut photographier jusqu’à 12 pages d’une même leçon pour un seul crédit. Avant le quiz, l’action `lessons` de `api/ai.js` repère les leçons du document (PDF ou photos). S’il y en a plusieurs, l’élève en choisit une et seul le texte de cette leçon est utilisé. Le crédit n’est débité qu’au démarrage du quiz par `start_course`.
+
 ## Modèles Groq et documentation
 
 Les modèles par défaut sont configurables afin de pouvoir remplacer un modèle retiré, indisponible ou non autorisé sur la clé du projet. Vérifier la liste actuelle avant déploiement : [modèles Groq](https://console.groq.com/docs/models), [vision Groq](https://console.groq.com/docs/vision), [recherche navigateur Groq](https://console.groq.com/docs/tool-use/built-in-tools/browser-search), [voix Flux Yasmine](https://developers.deepgram.com/docs/flux-tts/voices), [détection de langue Deepgram](https://developers.deepgram.com/docs/language-detection).

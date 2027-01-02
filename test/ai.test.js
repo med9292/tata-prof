@@ -380,3 +380,49 @@ test('Gemini : modèle retiré (404) → repli automatique sur gemini-3.5-flash-
   assert.match(geminiUrls[0], /gemini-2\.5-flash/);
   assert.match(geminiUrls[1], /gemini-3\.5-flash-lite/);
 });
+
+async function detectLessons(course, lessons) {
+  setupEnv(); let prompt = '';
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith('https://api.groq.com/')) {
+      prompt = JSON.parse(options.body).messages[1].content;
+      const found = lessons.map(([title, marker]) => ({ title, start_block: Number(prompt.match(new RegExp(`\\[B(\\d+)\\] ${marker}`))?.[1]) }));
+      return response(200, { choices: [{ message: { content: JSON.stringify({ lessons: found }) } }] });
+    }
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest({ action: 'lessons', course }), res);
+  return { res, prompt };
+}
+
+test('leçons : deux leçons sur la même page sont séparées sans mélanger leur texte', async () => {
+  const course = '[Page 1]\nLeçon 1 : La photosynthèse\nLa plante utilise la lumière.\nLeçon 2 : La colonisation\nLes empires européens.\n\n';
+  const { res } = await detectLessons(course, [['La photosynthèse', '\\[Page 1\\]'], ['La colonisation', 'Leçon 2']]);
+  assert.equal(res.statusCode, 200);
+  const { lessons } = JSON.parse(res.body.text);
+  assert.equal(lessons.length, 2);
+  assert.doesNotMatch(course.slice(lessons[0].start, lessons[0].end), /colonisation/);
+  assert.doesNotMatch(course.slice(lessons[1].start, lessons[1].end), /photosynthèse/);
+  assert.equal(lessons[1].end, course.length);
+});
+
+test('leçons : une leçon unique couvre toutes ses pages', async () => {
+  const course = Array.from({ length: 6 }, (_, page) => `[Page ${page + 1}]\nSuite de la leçon sur les fractions.\n\n`).join('');
+  const { res } = await detectLessons(course, [['Les fractions', '\\[Page 1\\]']]);
+  assert.deepEqual(JSON.parse(res.body.text).lessons, [{ title: 'Les fractions', start: 0, end: course.length }]);
+});
+
+test('leçons : dans un long document, un titre au milieu reste visible et la demande tient dans la limite Groq', async () => {
+  const filler = 'Texte de cours assez long pour remplir une ligne entière du document.\n'.repeat(1500);
+  const course = `[Page 1]\n${filler}Chapitre 2 : Les volcans\n${filler}`;
+  const { res, prompt } = await detectLessons(course, [['Un', '\\[Page 1\\]'], ['Les volcans', 'Chapitre 2']]);
+  assert.ok(prompt.length < 24000);
+  const { lessons } = JSON.parse(res.body.text);
+  assert.ok(course.slice(lessons[1].start).startsWith('Chapitre 2'));
+});
+
+test('leçons : une réponse inexploitable donne une erreur, jamais une séance', async () => {
+  const { res } = await detectLessons('[Page 1]\nCours.', [['Fantôme', 'absent']]);
+  assert.equal(res.statusCode, 502);
+});
