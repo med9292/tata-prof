@@ -1369,6 +1369,18 @@ $('askDirect').onclick = async () => {
   if (!question) return;
   $('directQuestion').value = ''; $('askDirect').disabled = true;
   showView('direct');
+  if (!directTurns.length && !$('directThread').children.length) {
+    const firstName = String(currentProfile().display_name || '').trim().split(/\s+/)[0];
+    const greetings = [
+      `Bonjour${firstName ? ` ${firstName}` : ''} ! Quelle question t'amène aujourd'hui ? Dis-moi ce que tu ne comprends pas, je suis là pour t'aider à progresser.`,
+      `Salut${firstName ? ` ${firstName}` : ''} ! Tu veux comprendre quelque chose ou apprendre une notion ? Pose ta question, je m'occupe du reste.`,
+      `Me revoilà${firstName ? `, ${firstName}` : ''} ! Parle-moi de ce qui te bloque : une question, un exercice, une notion à apprendre… on y va ensemble.`
+    ];
+    const welcome = document.createElement('p');
+    welcome.className = 'direct-welcome';
+    welcome.textContent = greetings[Math.floor(Math.random() * greetings.length)];
+    $('directThread').append(welcome);
+  }
   await askDirectQuestion(question);
 };
 $('askFollowup').onclick = async () => {
