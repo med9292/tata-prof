@@ -217,10 +217,12 @@
       <div class="history-section">
         <h2>Historique des achats</h2>
         <div id="purchaseHistory" class="data-list" aria-live="polite"></div>
+        <button id="purchaseHistoryMore" type="button" class="history-more sec" hidden aria-expanded="false">Voir plus</button>
       </div>
       <div class="history-section">
         <h2>Historique des cours utilisés</h2>
         <div id="creditHistory" class="data-list" aria-live="polite"></div>
+        <button id="creditHistoryMore" type="button" class="history-more sec" hidden aria-expanded="false">Voir plus</button>
       </div>
     </section>
     <form id="profileForm" class="profile-form">
@@ -245,6 +247,19 @@
       <button type="submit">Enregistrer mes préférences</button>
       <small id="profileStatus" role="status" aria-live="polite"></small>
     </form>
+    <section class="contact-card" aria-labelledby="contactTitle">
+      <p class="eyebrow">Besoin d’aide ?</p>
+      <h2 id="contactTitle">Nous contacter</h2>
+      <p class="contact-intro">Un problème avec un cours, un paiement ou ton compte ? Écris-nous ou appelle-nous, on te répondra.</p>
+      <a class="contact-row" href="mailto:wlhabib92@gmail.com">
+        <span class="contact-label">E-mail</span>
+        <span class="contact-value">wlhabib92@gmail.com</span>
+      </a>
+      <a class="contact-row" href="tel:+221778762082">
+        <span class="contact-label">Téléphone</span>
+        <span class="contact-value">+221 77 876 20 82</span>
+      </a>
+    </section>
     <button id="out" type="button" class="signout sec" hidden>Se déconnecter</button>
   </section>
 
