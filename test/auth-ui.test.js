@@ -231,6 +231,12 @@ test('Mes cours : poubelle rouge sur chaque carte, détail sans aperçu écrit, 
   assert.match(html, /L’aperçu écrit du cours n’est plus affiché ici/);
   assert.doesNotMatch(app, /\$\('courseSummary'\)|\$\('courseBody'\)|\$\('courseQuestions'\)/);
   assert.match(app, /downloadCoursePdf\(item\)/);
+  // Détail d’un cours terminé : aucun bouton « Refaire la séance » — seuls
+  // le téléchargement PDF et la suppression restent. La reprise d’une
+  // séance en cours continue d’exister uniquement sur les cartes.
+  assert.doesNotMatch(html, /id="courseRestart"/);
+  assert.doesNotMatch(app, /\$\('courseRestart'\)/);
+  assert.match(app, /restartBtn\.addEventListener\('click', \(\) => restartCourse\(item\.id\)\)/);
   // Audio « Écouter » complètement retiré : bouton, génération, lecture, stockage.
   assert.doesNotMatch(html, /id="courseListen"|id="courseListenLabel"/);
   assert.doesNotMatch(app, /courseListen|ensureCourseAudio|generateFinishedCourseAudio|fetchCourseAudioText|courseHasStoredAudio|COURSE_AUDIO_BUCKET|Audio enregistré/);
