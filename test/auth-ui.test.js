@@ -293,6 +293,40 @@ test('réponse orale garantie : la réponse directe est toujours prononcée, mê
   assert.match(app, /say\(result\.answer, VOICE_EMOTIONS\.includes\(result\.emotion\) \? result\.emotion : 'encouragement'\);/);
 });
 
+test('carte photo : le 1er bouton ouvre la caméra intégrée, le 2e garde la galerie', () => {
+  // Le 1er bouton (« Ouvrir l’appareil photo ») photographie directement
+  // dans l’application via getUserMedia : avant, il ouvrait l’input file
+  // « capture », que les navigateurs mobiles traitent comme la galerie.
+  assert.match(html, /<button id="cameraButton"[^>]*><span id="cameraLabel">Ouvrir l’appareil photo<\/span>/);
+  assert.match(html, /<button id="galleryButton"[^>]*>Choisir dans la galerie/);
+  assert.match(html, /<div id="cameraView"[^>]*hidden[^>]*>/);
+  assert.match(html, /<video id="cameraVideo" autoplay playsinline muted><\/video>/);
+  assert.match(html, /<button id="cameraCapture"[^>]*>Capturer la page<\/button>/);
+  assert.match(html, /<button id="cameraDone"[^>]*>Terminer<\/button>/);
+  assert.match(html, /<button id="cameraCancel"[^>]*>Annuler<\/button>/);
+  assert.match(html, /<input id="camera" type="file" accept="image\/\*" capture="environment" hidden>/);
+  assert.match(html, /<input id="gallery" type="file" accept="image\/\*" multiple hidden>/);
+  assert.match(app, /\$\('cameraButton'\)\.onclick = \(\) => \{ openCamera\(\); \};/);
+  assert.match(app, /navigator\.mediaDevices\.getUserMedia\(\{ video: \{ facingMode: \{ ideal: 'environment' \} \}, audio: false \}\)/);
+  assert.match(app, /function captureCameraPhoto\(\)/);
+  assert.match(app, /new File\(\[blob\], `photo-cours-/);
+  assert.match(app, /selectFiles\(\[\.\.\.files\.filter\(isPhoto\), file\]\)/);
+  // Repli : si la caméra intégrée est refusée, l’appareil natif s’ouvre.
+  assert.match(app, /camera_unavailable[\s\S]{0,300}\$\('camera'\)\.click\(\);/);
+  assert.match(app, /if \(!navigator\.mediaDevices\?\.\getUserMedia\) \{ \$\('camera'\)\.click\(\); return; \}/);
+  // Fermeture propre : les pistes vidéo sont coupées (boutons, navigation, déconnexion).
+  assert.match(app, /function closeCamera\(\) \{[\s\S]*?getTracks\(\)\.forEach\(track => track\.stop\(\)\)/);
+  assert.match(app, /if \(target !== 'home'\) closeCamera\(\);/);
+  assert.match(app, /clearSpokenText\(\);\s*closeCamera\(\);/);
+  // Le 2e bouton reste le sélecteur de galerie multiple, inchangé.
+  assert.match(app, /\$\('galleryButton'\)\.onclick = \(\) => \$\('gallery'\)\.click\(\);/);
+  assert.match(app, /\$\('gallery'\)\.onchange = addPhotos;/);
+  assert.doesNotMatch(app, /\$\('cameraButton'\)\.onclick = \(\) => \$\('camera'\)\.click\(\)/);
+  // Mise en forme de la fenêtre caméra, aux couleurs de l’application.
+  assert.match(css, /\.camera-view\{[^}]*border:1px solid var\(--gold\)/);
+  assert.match(css, /\.camera-view video\{display:block;width:100%;max-height:46vh/);
+});
+
 test('deux langues seulement : français par défaut et arabe, voix arabe explicite', () => {
   // Le profil ne propose plus que Français et العربية (anglais/wolof supprimés).
   assert.match(html, /<select id="profileLanguage"><option value="Français" selected>Français<\/option><option value="العربية">العربية<\/option><\/select>/);
