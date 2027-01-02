@@ -139,17 +139,19 @@ test('questions directes : carte cliquable sans champ, saisie unique dans la vue
   assert.match(app, /clarification: true/);
   assert.match(app, /\$\('openDirect'\)\.onclick/);
   assert.match(app, /function showDirectWelcome\(\)/);
-  assert.match(html, /direct-welcome/);
-  assert.match(css, /\.direct-welcome\{margin:0;padding:14px 16px/);
-  // Bienvenue visible validée par l'utilisateur : elle remplace l'ancien
-  // long texte répété de la carte d'accueil, et l'ancien message
-  // dynamique caché dans le fil masqué ne doit plus être créé.
-  assert.match(html, /<p id="directWelcomeText" class="direct-welcome direct-welcome-visible">Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre \? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi\.<\/p>/);
+  // Bienvenue PARLÉE validée par l'utilisateur : aucun paragraphe fixe
+  // dans la page. Tata Prof prononce la phrase à l'ouverture, le texte
+  // défile dans #cap au rythme de la voix puis s'efface tout seul.
+  assert.doesNotMatch(html, /id="directWelcomeText"|direct-welcome/);
+  assert.doesNotMatch(css, /\.direct-welcome/);
   assert.doesNotMatch(html, /Une réponse claire et complète, adaptée à ton niveau/);
   assert.doesNotMatch(html, /Si ta demande est ambiguë, Tata Prof te posera une seule courte question/);
   assert.doesNotMatch(app, /Quelle question t'amène aujourd'hui/);
-  assert.match(app, /const welcome = \$\('directWelcomeText'\);/);
-  assert.match(css, /\.direct-welcome-visible\{margin:0 0 14px\}/);
+  assert.match(app, /if \(directTurns\.length\) return;\s*say\('Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre \? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi\.', 'encouragement'\);/);
+  // Effacement automatique du texte défilant en fin de dictée.
+  assert.match(app, /let spokenTextTimer = null;/);
+  assert.match(app, /spokenTextTimer = setTimeout\(\(\) => clearSpokenText\(\), words\.length \* delay \+ 1200\);/);
+  assert.match(app, /function clearSpokenText\(\) \{\s*if \(spokenTextTimer\) \{ clearTimeout\(spokenTextTimer\); spokenTextTimer = null; \}/);
   assert.match(app, /directQuestions|3 questions|questions libres/);
   assert.match(app, /showView\('direct'\)/);
   assert.doesNotMatch(app, /action: 'topic'/);
