@@ -426,3 +426,85 @@ test('leçons : une réponse inexploitable donne une erreur, jamais une séance'
   const { res } = await detectLessons('[Page 1]\nCours.', [['Fantôme', 'absent']]);
   assert.equal(res.statusCode, 502);
 });
+
+async function callLesson(body, answer) {
+  setupEnv(); let prompt = '';
+  global.fetch = async (url, options = {}) => {
+    if (String(url).startsWith('https://api.groq.com/')) {
+      prompt = JSON.parse(options.body).messages[1].content;
+      return response(200, { choices: [{ message: { content: JSON.stringify(answer) } }] });
+    }
+    if (String(url).includes('generativelanguage')) return response(503, {});
+    return setupSupabaseFetch(url);
+  };
+  const res = result();
+  await aiHandler(appRequest(body), res);
+  return { res, prompt, data: res.statusCode === 200 ? JSON.parse(res.body.text) : null };
+}
+
+test('plan : les parties couvrent tout le cours et une partie trop longue est scindée sans perte', async () => {
+  const course = `[Page 1]\nIntroduction courte.\n[Page 2]\n${'Une ligne du cours sur les forces et les masses.\n'.repeat(700)}`;
+  const { data } = await callLesson({ action: 'plan', course, title: 'Forces' }, { overview: 'Bienvenue.', unreadable: ['Page 2 : figure floue'], parts: [{ title: 'Intro', start_block: 1, notions: ['force'] }, { title: 'Masse', start_block: 2, notions: ['masse'] }] });
+  assert.equal(data.parts.map(part => course.slice(part.start, part.end)).join(''), course);
+  assert.ok(data.parts.length > 2);
+  assert.ok(data.parts.every(part => part.end - part.start <= 15000));
+  assert.deepEqual(data.parts.flatMap(part => part.notions), ['force', 'masse']);
+  assert.deepEqual(data.unreadable, ['Page 2 : figure floue']);
+});
+
+test('explication : une question posée pendant l’évaluation protège la réponse attendue', async () => {
+  const { prompt, data } = await callLesson({ action: 'explain', request: 'question', question: 'C’est quoi une force ?', pending_question: 'Donne l’unité de la force', part_text: 'La force est en newtons.' }, { answer: 'Une poussée.', emotion: 'neutre' });
+  assert.equal(data.answer, 'Une poussée.');
+  assert.match(prompt, /Donne l’unité de la force/);
+  assert.match(prompt, /Ne donne ni sa réponse/);
+});
+
+test('évaluation : l’IA choisit la suite selon les réponses et peut arrêter librement', async () => {
+  const body = { action: 'next_question', notions: ['force', 'masse'], parts: [{ title: 'P', explanation: 'E', text: 'T' }], asked: [{ q: 'Q1', correct: true, tries: 0, notions: ['force'] }] };
+  const next = await callLesson(body, { done: false, notions: [2], q: 'Q2', a: 'R2', source: '[Page 1]' });
+  assert.match(next.prompt, /\[N1\] force — maîtrisée/);
+  assert.match(next.prompt, /\[N2\] masse — pas encore évaluée/);
+  assert.deepEqual(next.data.notions, ['masse']);
+  const end = await callLesson(body, { done: true, notions: [], q: '', a: '', source: '' });
+  assert.deepEqual(end.data, { done: true });
+});
+
+test('évaluation : impossible de terminer sans aucune question', async () => {
+  const { res } = await callLesson({ action: 'next_question', notions: ['force'], parts: [], asked: [] }, { done: true, notions: [], q: '', a: '', source: '' });
+  assert.equal(res.statusCode, 502);
+});
+
+test('IA saturée : le délai de reprise est transmis, sauf pour une limite longue', async () => {
+  const ask = async wait => {
+    setupEnv();
+    global.fetch = async url => {
+      if (String(url).startsWith('https://api.groq.com/')) return { ...response(429, {}), headers: { get: () => String(wait) } };
+      if (String(url).includes('generativelanguage')) return response(403, {});
+      return setupSupabaseFetch(url);
+    };
+    const res = result();
+    await aiHandler(appRequest({ action: 'transcribe', image: 'abc' }), res);
+    assert.equal(res.statusCode, 502);
+    return res.body.retry_after;
+  };
+  assert.equal(await ask(12), 12);
+  assert.equal(await ask(3600), undefined);
+});
+
+test('correction : au premier essai raté, la valeur attendue n’est jamais affichée', async () => {
+  const body = { action: 'grade', course: 'U = R × I', q: 'U = 12 V et R = 6 Ω. Calcule I.', a: 'I = 12 / 6 = 2 A', answer: '72 A' };
+  const reply = { correct: false, message: 'Pardon ?! Tu as multiplié. Divise 12 V par 6 Ω, tu obtiendras 2 A. Réessaie !', emotion: 'surprise' };
+  const first = await callLesson(body, reply);
+  assert.equal(first.data.message, 'Pardon ?! Tu as multiplié. Réessaie !');
+  const last = await callLesson({ ...body, last: true }, reply);
+  assert.match(last.data.message, /2 A/);
+});
+
+test('leçons : les sections d’un même chapitre sont réunies, les autres restent séparées', async () => {
+  const course = '[Page 1]\nLa loi d’Ohm.\n[Page 2]\nPuissance électrique.\n[Page 3]\nLa Révolution française.\n';
+  const { data } = await callLesson({ action: 'lessons', course }, { lessons: [
+    { chapter: 'Électricité', title: 'Loi d’Ohm', start_block: 1 }, { chapter: 'électricité ', title: 'Puissance', start_block: 2 }, { chapter: 'Révolution française', title: '1789', start_block: 3 }
+  ] });
+  assert.deepEqual(data.lessons.map(lesson => lesson.title), ['Électricité', '1789']);
+  assert.match(course.slice(data.lessons[0].start, data.lessons[0].end), /Puissance électrique/);
+});

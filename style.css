@@ -103,6 +103,22 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .photo-pages li{position:relative;width:78px;color:var(--muted);font-size:11px;text-align:center}
 .photo-pages img{display:block;width:78px;height:100px;object-fit:cover;border:1px solid var(--line);border-radius:10px}
 .photo-pages button{position:absolute;top:-8px;right:-8px;display:grid;place-items:center;width:32px;height:32px;min-height:0;padding:0;border:2px solid var(--surface);border-radius:50%;background:var(--danger);color:#fff;font-size:16px;line-height:1}
+.documents{display:grid;gap:8px;margin:10px 0;padding:0;list-style:none}
+.documents li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.documents span{min-width:0;overflow-wrap:anywhere}
+.documents small{display:block;color:var(--muted)}
+.documents button{flex:none;width:auto;min-height:40px;padding:6px 12px}
+.lesson-content{margin:14px 0;text-align:left;line-height:1.65}
+.lesson-content p{white-space:pre-line;overflow-wrap:anywhere}
+#lessonContinue,#end button{width:100%;margin-top:8px}
+.lesson-note{margin:10px 0;text-align:left;line-height:1.6;padding:10px 14px;border-left:3px solid var(--gold);background:#fbf4e6}
+.lesson-choices{display:grid;gap:8px;margin-bottom:10px}
+.tutor-tools{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);text-align:left}
+.tutor-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.tutor-actions button{flex:1 1 140px}
+.report{margin:12px 0;text-align:left}
+.report h3{margin:14px 0 4px;color:var(--burgundy);font-size:15px}
+.report ul{margin:0;padding-left:20px}
 .lesson-choice{margin:12px 0;padding:16px;border:1px solid var(--gold);border-radius:18px;background:var(--surface)}
 .lesson-choice h2{margin:0 0 4px;font-size:17px}
 .lesson-choice p{margin:0 0 12px;color:var(--muted);font-size:13px}

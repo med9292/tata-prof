@@ -60,9 +60,9 @@
         <span class="mode-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M6 2.75h8l4 4v14.5H6a2 2 0 0 1-2-2v-14a2.5 2.5 0 0 1 2-2.5Z"/><path d="M14 3v5h5M8 13h8M8 17h6"/></svg>
         </span>
-        <span class="mode-title">Importer un cours PDF</span>
+        <span class="mode-title">Réviser à partir d’un PDF</span>
         <span class="mode-description">Une leçon par crédit. Si ton PDF en contient plusieurs, tu choisis laquelle réviser.</span>
-        <span class="mode-action">Choisir un fichier <span aria-hidden="true">→</span></span>
+        <span class="mode-action"><span id="fileLabel">Choisir un fichier</span> <span aria-hidden="true">→</span></span>
         <input id="file" type="file" accept="application/pdf,image/*" multiple hidden>
       </label>
 
@@ -98,6 +98,7 @@
       </div>
     </div>
 
+    <ul id="documents" class="documents" aria-label="Documents choisis" hidden></ul>
     <div id="names" class="file-names" aria-live="polite"></div>
     <ol id="photoPages" class="photo-pages" aria-label="Pages photographiées" hidden></ol>
     <div id="lessonChoice" class="lesson-choice" hidden>
@@ -172,7 +173,7 @@
         <div id="courseSummary"></div>
       </section>
       <section class="course-detail-block">
-        <h3>Explications du cours, dans l’ordre d’origine</h3>
+        <h3>Explications de Tata Prof</h3>
         <div id="courseBody"></div>
       </section>
       <section class="course-detail-block">
@@ -247,11 +248,38 @@
     <button id="out" type="button" class="signout sec" hidden>Se déconnecter</button>
   </section>
 
+  <section id="lesson" class="view panel" hidden>
+    <p id="lessonStep" class="eyebrow"></p>
+    <h1 id="lessonHeading"></h1>
+    <div id="lessonContent" class="lesson-content" aria-live="polite"></div>
+    <div id="lessonChoices" class="lesson-choices">
+      <button id="lessonSimpler" type="button" class="sec">Je n’ai pas compris, explique autrement</button>
+      <button id="lessonExample" type="button" class="sec">Donne-moi un autre exemple</button>
+      <button id="lessonReplay" type="button" class="sec">Réécouter</button>
+    </div>
+    <button id="lessonContinue" type="button">J’ai compris, continuer</button>
+    <div id="tutorTools" class="tutor-tools">
+      <div id="tutorThread" class="direct-thread" aria-live="polite"></div>
+      <label for="tutorQuestion">Une question sur le cours ?</label>
+      <textarea id="tutorQuestion" rows="2" placeholder="Interromps Tata Prof quand tu veux…"></textarea>
+      <div class="tutor-actions">
+        <button id="tutorVoice" type="button" class="mic-button mic-compact" aria-label="Dicter ma question sur le cours">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
+          <span id="tutorVoiceLabel">Dicter</span>
+        </button>
+        <button id="tutorAsk" type="button" class="sec" disabled>Poser ma question</button>
+      </div>
+      <p id="tutorStatus" class="wallet-status" role="status" aria-live="polite"></p>
+      <button id="tutorLeave" type="button" class="sec">Quitter et reprendre plus tard</button>
+    </div>
+  </section>
+
   <section id="quiz" class="view panel" hidden>
     <p id="quizCounter" class="eyebrow"></p>
     <details id="lessonPanel" class="lesson" hidden><summary id="lessonTitle">Mini-cours</summary><div id="lessonText"></div></details>
     <p id="questionSource" class="question-source" hidden></p>
     <div id="questionText" class="question-text" aria-live="polite"></div>
+    <p id="quizFeedback" class="lesson-note" hidden></p>
     <label class="sr-only" for="ans">Ta réponse</label>
     <textarea id="ans" rows="3" placeholder="Écris ta réponse ici" aria-label="Ta réponse"></textarea>
     <button id="answerVoice" type="button" class="mic-button" aria-label="Parler à Tata Prof : dicter ma réponse" title="Parler à Tata Prof — dicter ma réponse">
@@ -267,6 +295,9 @@
     <p class="eyebrow">Bien joué, séance terminée</p>
     <div id="score"></div>
     <p id="bilan"></p>
+    <div id="report" class="report"></div>
+    <button id="reviewWeak" type="button" hidden>Revoir les notions faibles (sans crédit)</button>
+    <button id="endPdf" type="button" class="sec" hidden>Télécharger la fiche PDF</button>
     <button id="again" class="sec">Réviser un autre chapitre</button>
   </section>
 

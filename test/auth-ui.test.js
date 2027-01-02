@@ -29,7 +29,7 @@ test('l’accueil conserve ses choix de révision et seulement le bouton de lanc
   const end = html.indexOf('</section>', start);
   assert.ok(start >= 0 && end > start, 'la section d’accueil existe');
   const home = html.slice(start, end);
-  for (const text of ['Comment veux-tu réviser ?', 'Importer un cours PDF', 'Photographier un cours', 'Poser une question à Tata Prof']) {
+  for (const text of ['Comment veux-tu réviser ?', 'Réviser à partir d’un PDF', 'Photographier un cours', 'Poser une question à Tata Prof']) {
     assert.ok(home.includes(text), `le texte « ${text} » appartient à l’accueil authentifié`);
   }
   assert.match(home, /<button id="go" disabled>Commencer la révision<\/button>/);
@@ -172,7 +172,7 @@ test('réécoute Mes cours : audio stocké dans Supabase, uniquement pour les co
   assert.match(app, /courseAudioPath\(userId, sessionId\)/);
   assert.ok(app.includes('${userId}/${sessionId}.mp3'), 'chemin audio par compte');
   assert.match(app, /async function ensureCourseAudio\(item, userId = signedInUser\?\.id\)/);
-  assert.match(app, /fetchSpeechBuffer\(text, profile\.language, 'encouragement'\)/);
+  assert.match(app, /fetchSpeechBuffer\(chunk, profile\.language, 'encouragement'\)/);
   assert.match(app, /storage\.from\(COURSE_AUDIO_BUCKET\)\.upload\(path, blob, \{ contentType: 'audio\/mpeg', upsert: true/);
   assert.match(app, /\.upsert\(row, \{ onConflict: 'session_id' \}\)/);
   assert.match(app, /createSignedUrl\(info\.storage_path, 3600\)/);
@@ -266,7 +266,7 @@ test('réponse orale garantie : la réponse directe est toujours prononcée, mê
   // Si le contexte reste muet, le même audio est lu via un élément média.
   assert.match(app, /await this\.playAudioBlob\(new Blob\(\[buffer\], \{ type: 'audio\/mpeg' \}\)\);/);
   // Si Deepgram échoue, la voix du navigateur prend le relais au lieu du silence.
-  assert.match(app, /deepgram_tts_failed[\s\S]{0,300}this\.speakWithBrowser\(text, profile\.language, voiceEmotion\);/);
+  assert.match(app, /deepgram_tts_failed[\s\S]{0,300}this\.speakWithBrowser\(chunks\.slice\(index\)\.join\(' '\), profile\.language, voiceEmotion\);/);
   // La question directe prononce bien sa réponse avec l'émotion renvoyée par l'IA.
   assert.match(app, /say\(result\.answer, VOICE_EMOTIONS\.includes\(result\.emotion\) \? result\.emotion : 'encouragement'\);/);
 });
