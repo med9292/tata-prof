@@ -130,6 +130,7 @@ input[type=email]:focus,input[type=password]:focus,input[type=text]:focus,input[
 .mic-compact{min-height:44px;padding:9px 13px;flex:none}
 .direct-quota{display:block;min-height:18px;margin-top:6px;color:var(--muted);font-size:11px}
 .direct-thread{display:grid;gap:12px;margin:16px 0}
+.direct-welcome{margin:0;padding:14px 16px;border:1px dashed var(--gold);border-radius:16px;background:#fff8ea;color:var(--burgundy);line-height:1.55;text-align:left}
 .direct-turn{padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:#fffdf9;text-align:left}
 .direct-turn .direct-q{margin:0 0 8px;color:var(--burgundy);font-weight:700;line-height:1.4}
 .direct-turn .direct-a{white-space:pre-line;margin:0;color:var(--ink);line-height:1.6}

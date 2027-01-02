@@ -126,6 +126,9 @@ test('questions directes : carte avec micro, fil de réponse et suivi dans la m�
   assert.match(app, /field\.dispatchEvent\(new Event\('input'/);
   assert.match(app, /action: 'direct'/);
   assert.match(app, /clarification: true/);
+  assert.match(app, /direct-welcome/);
+  assert.match(app, /Quelle question t'amène aujourd'hui/);
+  assert.match(html, /Si ta demande est ambiguë, Tata Prof te posera une seule courte question/);
   assert.match(app, /directQuestions|3 questions|questions libres/);
   assert.match(app, /showView\('direct'\)/);
   assert.doesNotMatch(app, /action: 'topic'/);

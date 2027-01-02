@@ -255,6 +255,11 @@ test('une question directe reçoit une réponse immédiate, sans mini-cours ni q
   assert.match(prompt, /MODE QUESTIONS DIRECTES/);
   assert.match(prompt, /ne transforme jamais cette question en mini-cours/);
   assert.match(prompt, /ne pose aucune question pour tester la compréhension/);
+  assert.match(prompt, /COURS PARTICULIER À LA DEMANDE/);
+  assert.match(prompt, /ANALYSE DE LA DEMANDE/);
+  assert.match(prompt, /UNE seule question courte et précise/);
+  assert.match(prompt, /EXPLICATION PROGRESSIVE, PROPORTIONNÉE À LA DEMANDE/);
+  assert.match(prompt, /sans jamais lui redemander une information déjà présente dans son profil/);
   assert.match(sentBody.messages[0].content, /PERSONNALITÉ — PROFESSEUR EXPRESSIF/);
 });
 
