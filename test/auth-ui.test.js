@@ -29,7 +29,7 @@ test('l’accueil conserve ses choix de révision et seulement le bouton de lanc
   const end = html.indexOf('</section>', start);
   assert.ok(start >= 0 && end > start, 'la section d’accueil existe');
   const home = html.slice(start, end);
-  for (const text of ['Comment veux-tu réviser ?', 'Réviser à partir d’un PDF', 'Photographier un cours', 'Poser une question à Tata Prof']) {
+  for (const text of ['Comment veux-tu réviser ?', 'Réviser à partir d’un document', 'Photographier un cours', 'Poser une question à Tata Prof']) {
     assert.ok(home.includes(text), `le texte « ${text} » appartient à l’accueil authentifié`);
   }
   assert.match(home, /<button id="go" disabled>Commencer la révision<\/button>/);
@@ -193,7 +193,7 @@ test('réécoute Mes cours : audio stocké dans Supabase, uniquement pour les co
   assert.doesNotMatch(app, /courseListen[\s\S]{0,200}id="courseListen"[^>]*onclick[^>]*speak\(courseListenText/);
 });
 
-test('règle crédit : 1 crédit = 1 cours complet PDF/photo + 3 questions offertes additionnables ; les questions libres ne sont jamais stockées dans Mes cours', () => {
+test('règle crédit : 1 crédit = 1 cours complet document/photo + 3 questions offertes additionnables ; les questions libres ne sont jamais stockées dans Mes cours', () => {
   // Base : +3 questions à l'expérience gratuite et à chaque cours payé (start_course),
   // et +3 par crédit ACHETÉ (confirm_course_purchase), toujours additionnées au solde.
   assert.equal((sql.match(/direct_questions_remaining = direct_questions_remaining \+ 3/g) || []).length, 2, 'start_course offre +3 (gratuit et payant)');
@@ -206,7 +206,7 @@ test('règle crédit : 1 crédit = 1 cours complet PDF/photo + 3 questions offer
   assert.match(sql, /direct_questions_not_stored/);
   // Interface : prix, compteurs affichés et messages alignés sur 3 par crédit.
   assert.match(html, /300 FCFA le crédit/);
-  assert.match(html, /1 cours complet \(PDF\/photo\) <strong>plus 3 questions libres offertes<\/strong>/);
+  assert.match(html, /1 cours complet \(document\/photo\) <strong>plus 3 questions libres offertes<\/strong>/);
   assert.match(html, /<strong id="creditCounter">/);
   assert.match(html, /<strong id="directCounter">/);
   assert.match(html, /<p id="directBalance"/);

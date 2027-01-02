@@ -60,10 +60,10 @@
         <span class="mode-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M6 2.75h8l4 4v14.5H6a2 2 0 0 1-2-2v-14a2.5 2.5 0 0 1 2-2.5Z"/><path d="M14 3v5h5M8 13h8M8 17h6"/></svg>
         </span>
-        <span class="mode-title">Réviser à partir d’un PDF</span>
-        <span class="mode-description">Une leçon par crédit. Si ton PDF en contient plusieurs, tu choisis laquelle réviser.</span>
+        <span class="mode-title">Réviser à partir d’un document</span>
+        <span class="mode-description">PDF, Word ou PowerPoint. Une leçon par crédit : si ton document en contient plusieurs, tu choisis laquelle réviser.</span>
         <span class="mode-action"><span id="fileLabel">Choisir un fichier</span> <span aria-hidden="true">→</span></span>
-        <input id="file" type="file" accept="application/pdf,image/*" multiple hidden>
+        <input id="file" type="file" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.pptx,image/*" multiple hidden>
       </label>
 
       <div class="mode-card" id="photoCard">
@@ -198,7 +198,7 @@
         <div class="wallet-counter"><span>Questions offertes restantes</span><strong id="directCounter">—</strong></div>
       </div>
       <small id="walletStatus" class="wallet-status" role="status" aria-live="polite"></small>
-      <p class="unit-price">Prix fixe : <strong>300 FCFA le crédit</strong> — 1 cours complet (PDF/photo) <strong>plus 3 questions libres offertes</strong></p>
+      <p class="unit-price">Prix fixe : <strong>300 FCFA le crédit</strong> — 1 cours complet (document/photo) <strong>plus 3 questions libres offertes</strong></p>
       <label for="courseQuantity">Nombre de crédits à acheter (1 à 100)</label>
       <input id="courseQuantity" type="number" min="1" max="100" step="1" value="1" inputmode="numeric">
       <p id="orderTotal" class="order-total" aria-live="polite">Montant total : 300 FCFA</p>
@@ -306,6 +306,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>

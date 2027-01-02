@@ -1116,7 +1116,16 @@ db.auth.onAuthStateChange((event, session) => {
 });
 
 const MAX_PHOTOS = 12;
-const isPhoto = file => file.type !== 'application/pdf';
+// Formats document acceptés sur la 1re carte : PDF, Word (.docx) et PowerPoint (.pptx).
+// Le type MIME seul n'est pas fiable sur tous les téléphones : on regarde aussi l'extension.
+const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PPTX_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const fileExtension = file => (String(file?.name || '').match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
+const isPdf = file => file.type === 'application/pdf' || fileExtension(file) === 'pdf';
+const isDocx = file => file.type === DOCX_TYPE || fileExtension(file) === 'docx';
+const isPptx = file => file.type === PPTX_TYPE || fileExtension(file) === 'pptx';
+const isDocumentFile = file => isPdf(file) || isDocx(file) || isPptx(file);
+const isPhoto = file => !isDocumentFile(file);
 let lessonOptions = null, photoUrls = [];
 function renderPhotoPages() {
   photoUrls.forEach(url => URL.revokeObjectURL(url));
@@ -1142,16 +1151,66 @@ function renderDocuments() {
   $('documents').replaceChildren(...documents.map(file => {
     const item = document.createElement('li'), name = textElement('span', file.name), remove = textElement('button', 'Supprimer', 'sec');
     const pages = pdfPages.get(file);
-    name.append(textElement('small', `${fileSize(file.size)}${pages ? ` · ${pages} page${pages > 1 ? 's' : ''}` : pages === 0 ? ' · Ce PDF ne s’ouvre pas' : ''}`));
+    const unit = isPptx(file) ? 'diapositive' : 'page';
+    name.append(textElement('small', `${fileSize(file.size)}${pages ? ` · ${pages} ${unit}${pages > 1 ? 's' : ''}` : pages === 0 ? ` · Ce ${isPdf(file) ? 'PDF' : 'document'} ne s’ouvre pas` : ''}`));
     remove.type = 'button'; remove.onclick = () => selectFiles(files.filter(other => other !== file));
     item.append(name, remove);
     return item;
   }));
 }
-async function countPdfPages(file) {
+// Word et PowerPoint sont des archives ZIP de XML : JSZip (même CDN que pdf.js) les ouvre
+// dans le navigateur, sans envoi du fichier au serveur. On extrait le texte visible,
+// dans l'ordre, en sections [Partie N] (Word) ou [Diapositive N] (PowerPoint).
+function xmlText(xml, tags) {
+  const pattern = new RegExp(`<(${tags.join('|')})(?:\\s[^>]*)?>([\\s\\S]*?)</\\1>`, 'g');
+  return [...xml.matchAll(pattern)].map(match => match[2]
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+function docxSections(xml) {
+  // Un paragraphe par ligne ; les tableaux donnent leurs cellules séparées par « | ».
+  const paragraphs = [...xml.matchAll(/<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g)]
+    .map(match => xmlText(match[1], ['w:t']).join(' ').trim()).filter(Boolean);
+  const chunks = [];
+  for (const paragraph of paragraphs) {
+    const last = chunks[chunks.length - 1];
+    if (last && last.length + paragraph.length + 1 <= 6000) last.push(paragraph);
+    else chunks.push([paragraph]);
+  }
+  return chunks.map(lines => lines.join('\n'));
+}
+function pptxSections(slideXmls) {
+  return slideXmls.map(xml => {
+    // Une forme/zone de texte par ligne : titre puis puces, dans l'ordre du fichier.
+    const lines = xmlText(xml, ['a:p']).map(line => line.trim()).filter(Boolean);
+    return lines.join('\n');
+  }).filter(text => text.trim());
+}
+async function readOfficeSections(file) {
+  if (typeof JSZip !== 'function') throw new Error('office_unavailable');
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  if (isDocx(file)) {
+    const entry = zip.file('word/document.xml');
+    if (!entry) throw new Error('office_unreadable');
+    return docxSections(await entry.async('string')).map((text, index) => ({ label: `Partie ${index + 1}`, text }));
+  }
+  const slides = Object.keys(zip.files)
+    .filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+    .sort((a, b) => Number(a.match(/slide(\d+)\.xml$/)[1]) - Number(b.match(/slide(\d+)\.xml$/)[1]));
+  if (!slides.length) throw new Error('office_unreadable');
+  const xmls = [];
+  for (const name of slides) xmls.push(await zip.file(name).async('string'));
+  return pptxSections(xmls).map((text, index) => ({ label: `Diapositive ${index + 1}`, text }));
+}
+async function countDocumentSections(file) {
   let pages = 0;
-  try { const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; pages = pdf.numPages; pdf.destroy(); }
-  catch (error) { console.warn('pdf_unreadable', String(error?.message || error)); }
+  try {
+    if (isPdf(file)) { const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; pages = pdf.numPages; pdf.destroy(); }
+    else pages = (await readOfficeSections(file)).length;
+  } catch (error) { console.warn('document_unreadable', String(error?.message || error)); }
   pdfPages.set(file, pages);
   if (files.includes(file)) renderDocuments();
 }
@@ -1174,7 +1233,7 @@ function addPhotos(event) {
   event.target.value = '';
   if (added.length) selectFiles([...files.filter(isPhoto), ...added]);
 }
-$('file').onchange = event => { const chosen = [...event.target.files]; event.target.value = ''; if (chosen.length) { selectFiles(chosen); files.filter(file => !isPhoto(file)).forEach(countPdfPages); } };
+$('file').onchange = event => { const chosen = [...event.target.files]; event.target.value = ''; if (chosen.length) { selectFiles(chosen); files.filter(file => !isPhoto(file)).forEach(countDocumentSections); } };
 $('camera').onchange = addPhotos;
 $('gallery').onchange = addPhotos;
 $('cameraButton').onclick = () => $('camera').click();
@@ -1236,6 +1295,17 @@ async function readCourse(userId = signedInUser?.id) {
   for (const file of files) {
     if (signedInUser?.id !== userId) return '';
     if (isPhoto(file)) { pages.push({ label: `Page ${++photoCount}`, page: '', image: file }); continue; }
+    if (!isPdf(file)) {
+      // Word / PowerPoint : même pipeline que le PDF, sections textuelles sans image.
+      let sections = [];
+      try { sections = await readOfficeSections(file); }
+      catch (error) { console.warn('office_unreadable', String(error?.message || error)); }
+      skippedPages += Math.max(0, sections.length - 40);
+      for (const section of sections.slice(0, 40)) {
+        if (section.text.trim()) pages.push({ label: section.label, page: '', text: section.text });
+      }
+      continue;
+    }
     const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
     skippedPages += Math.max(0, pdf.numPages - 40);
     for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 40); pageNumber++) {
@@ -1284,7 +1354,7 @@ async function readCourse(userId = signedInUser?.id) {
 // Une leçon qui commence au milieu d'une page garde la référence de cette page.
 function lessonText(fullCourse, lesson) {
   const text = fullCourse.slice(lesson.start, lesson.end);
-  const label = /^\s*\[Page \d+\]/.test(text) ? '' : (fullCourse.slice(0, lesson.start).match(/\[Page \d+\]/g) || []).pop();
+  const label = /^\s*\[(?:Page|Partie|Diapositive) \d+\]/.test(text) ? '' : (fullCourse.slice(0, lesson.start).match(/\[(?:Page|Partie|Diapositive) \d+\]/g) || []).pop();
   return `${label ? `${label}\n` : ''}${text}`.trim().slice(0, 60000);
 }
 function setHomeBusy(busy) {
@@ -1673,8 +1743,8 @@ async function finishLesson() {
   $('score').textContent = `${percent} %`;
   $('bilan').textContent = `${valid ? 'Cours validé' : 'Cours à améliorer'} — ${qs.length} question${qs.length > 1 ? 's' : ''} : ${right} juste${right > 1 ? 's' : ''}, ${qs.length - right} fausse${qs.length - right > 1 ? 's' : ''}.`;
   const advice = plan.parts.filter(part => part.notions.some(notion => report.review.includes(notion))).map(part => {
-    const pages = [...new Set(partText(part).match(/\[Page \d+\]/g) || [])].map(label => label.match(/\d+/)[0]);
-    return `Relis « ${part.title} »${pages.length ? ` (page${pages.length > 1 ? 's' : ''} ${pages.join(', ')})` : ''}, puis refais les questions sur ce point.`;
+    const refs = [...new Set(partText(part).match(/\[(?:Page|Partie|Diapositive) \d+\]/g) || [])];
+    return `Relis « ${part.title} »${refs.length ? ` (${refs.join(', ')})` : ''}, puis refais les questions sur ce point.`;
   });
   $('report').replaceChildren(...reportList('Notions maîtrisées', report.mastered), ...reportList('Notions à retravailler', report.review), ...reportList('Notions non évaluées', report.untested), ...reportList('Conseils pour progresser', advice));
   $('reviewWeak').hidden = !report.review.length; $('reviewWeak').onclick = () => restartCourse(finishedId);
