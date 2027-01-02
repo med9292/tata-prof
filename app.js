@@ -34,6 +34,7 @@ function activeSpeechView() {
   return 'home';
 }
 let speechView = 'home';
+let spokenTextTimer = null;
 // Tempo du défilement aligné sur la voix : Deepgram parle à 0,85-1,0 selon
 // l'émotion (voir api/deepgram-speak.js) et le repli navigateur suit les
 // mêmes débits. À ~150 mots/min à vitesse 1, il faut donc ~470 ms/mot à
@@ -45,6 +46,9 @@ function speechWordDelay(emotion) {
 // Écrit le texte parlé dans le bandeau `#cap` de la fenêtre active, mot à
 // mot, en couleurs bordeaux et doré (un mot doré sur quatre). Le bandeau
 // est relogé dans la fenêtre active : chaque carte garde son propre texte.
+// Le bandeau s'efface tout seul une fois la dictée terminée (dernier mot
+// + 1,2 s de lecture) : aucun texte parlé ne reste écrit en fixe sur la
+// carte. Un nouveau message annule le minuteur précédent.
 function showSpokenText(text, emotion = 'neutre') {
   const cap = $('cap');
   const host = $(speechView);
@@ -60,8 +64,11 @@ function showSpokenText(text, emotion = 'neutre') {
     element.style.animationDelay = `${index * delay}ms`;
     cap.append(element);
   });
+  if (spokenTextTimer) { clearTimeout(spokenTextTimer); spokenTextTimer = null; }
+  if (words.length) spokenTextTimer = setTimeout(() => clearSpokenText(), words.length * delay + 1200);
 }
 function clearSpokenText() {
+  if (spokenTextTimer) { clearTimeout(spokenTextTimer); spokenTextTimer = null; }
   const cap = $('cap');
   if (!cap) return;
   cap.textContent = '';
@@ -1539,12 +1546,14 @@ async function askDirectQuestion(question, { clarification = false } = {}) {
   }
 }
 function showDirectWelcome() {
-  // La bienvenue est maintenant un texte fixe visible dans la page
-  // (#directWelcomeText, phrase validée par l'utilisateur). L'ancien
-  // message dynamique était ajouté au fil écrit, désormais masqué :
-  // il ne doit plus être créé, pour éviter tout doublon invisible.
-  const welcome = $('directWelcomeText');
-  if (welcome && !welcome.textContent.trim()) welcome.textContent = 'Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre ? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi.';
+  // Bienvenue PARLÉE (phrase validée par l'utilisateur), pas un texte
+  // fixe : Tata Prof la prononce à l'ouverture de la carte, le texte
+  // défile dans le bandeau parlé (#cap) au rythme de la voix, puis
+  // s'efface tout seul (voir showSpokenText). Aucun paragraphe écrit
+  // ne reste sur la carte. On ne la redit pas à chaque retour sur la
+  // carte si des questions ont déjà été posées dans la session.
+  if (directTurns.length) return;
+  say('Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre ? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi.', 'encouragement');
 }
 if ($('openDirect')) $('openDirect').onclick = () => {
   showView('direct');
