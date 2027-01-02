@@ -236,19 +236,35 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   assert.match(css, /\.question-mic\{position:absolute;right:8px;bottom:8px/);
   assert.doesNotMatch(css, /\.question-input-row/);
   assert.match(css, /\.direct-compose-row textarea\{width:100%;min-height:104px/);
-  // Le texte parlé (#cap) s'affiche animé sous l'avatar dans TOUTES les
-  // vues : accueil, quiz, fin ET questions directes (la réponse complète
-  // reste aussi affichée dans le fil de la vue directe).
+  // Le texte parlé (#cap) défile mot à mot, en couleurs bordeaux et doré,
+  // au tempo de la voix — mais UNIQUEMENT dans la fenêtre active : le
+  // bandeau est relogé dans la carte courante et vidé à chaque navigation,
+  // donc il n'apparaît jamais sur Accueil, Mes cours, Progression ou Profil.
+  // La réponse complète reste aussi affichée dans le fil de la vue directe.
   assert.doesNotMatch(app, /const inQuiz =/);
   assert.doesNotMatch(app, /const onHome =/);
-  assert.match(app, /\$\('cap'\)\.textContent = '';\s*String\(text\)\.split\(' '\)/);
-  assert.match(app, /element\.style\.animationDelay = `\$\{index \* 90\}ms`;/);
+  assert.match(app, /function showSpokenText\(text, emotion = 'neutre'\)/);
+  assert.match(app, /if \(cap\.parentElement !== host\) host\.prepend\(cap\);/);
+  assert.match(app, /cap\.textContent = '';/);
+  assert.match(app, /String\(text\)\.replace\(\/\\s\+\/g, ' '\)\.trim\(\)\.split\(' '\)/);
+  assert.match(app, /element\.style\.animationDelay = `\$\{index \* delay\}ms`;/);
+  assert.match(app, /400 \/ speed/);
+  assert.match(app, /speechView = target;\s*voiceAgent\.clearAudio\(\);\s*clearSpokenText\(\);/);
+  assert.match(app, /function clearSpokenText\(\)/);
+  assert.match(css, /\.view #cap\{[^}]*border-radius:16px/);
   assert.match(css, /#cap span,#cap b\{display:inline-block;margin-right:\.28em;animation:cap-word-in/);
   assert.match(css, /@keyframes cap-word-in/);
   // Couleur du texte parlé : doré uniquement, jamais le vert « happy ».
   assert.match(css, /#cap b\{color:var\(--gold\)\}/);
   assert.doesNotMatch(css, /#app\.happy #cap b\{color:var\(--success\)\}/);
   assert.doesNotMatch(css, /#cap b\{[^}]*var\(--success\)/);
+  // Bouton PDF de la carte questions : visible dès la première réponse,
+  // il télécharge toute la série questions-réponses dans le style maison.
+  assert.match(html, /<button id="directPdf"[^>]*hidden>Télécharger mes questions et réponses \(PDF\)<\/button>/);
+  assert.match(app, /function downloadDirectPdf\(\)/);
+  assert.match(app, /function updateDirectPdfButton\(\)/);
+  assert.match(app, /\$\('directPdf'\)\.onclick = \(\) => downloadDirectPdf\(\);/);
+  assert.match(app, /tata-prof-mes-questions-/);
   // Mobile : la 3e carte « Poser une question » est cliquable et simple
   // (icône, titre, description, action) — plus aucun champ sur l'accueil.
   assert.doesNotMatch(css, /\.topic-card \.question-input-row/);
