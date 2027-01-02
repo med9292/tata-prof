@@ -200,11 +200,7 @@ test('Mes cours professionnel : recherche, filtres, détail, PDF, suppression et
   assert.match(html, /<select id="courseSubjectFilter"/);
   assert.match(html, /<select id="courseSort"/);
   assert.match(html, /<article id="courseDetail"/);
-  assert.match(html, /id="courseSummary"/);
-  assert.match(html, /id="courseBody"/);
-  assert.match(html, /id="courseQuestions"/);
   assert.match(html, /id="courseDownloadPdf"/);
-  assert.match(html, /id="courseListen"/);
   assert.match(html, /id="courseDelete"/);
   assert.match(html, /jspdf\.umd\.min\.js/);
   assert.match(app, /tata-prof-courses:\$\{userId\}/);
@@ -217,34 +213,31 @@ test('Mes cours professionnel : recherche, filtres, détail, PDF, suppression et
   assert.match(app, /final_score = qs\.length/);
   assert.match(app, /payload\.summary = courseSummaryText\(\)/);
   assert.match(app, /Hors ligne : affichage de ta bibliothèque/);
-  assert.match(app, /La réécoute vocale nécessite une connexion \(fichier audio dans Supabase\)/);
   assert.doesNotMatch(app, /start_course[\s\S]{0,120}openCourse|openCourse[\s\S]{0,120}start_course/);
 });
 
-test('réécoute Mes cours : audio stocké dans Supabase, uniquement pour les cours terminés', () => {
-  assert.match(sql, /INSERT INTO storage\.buckets \(id, name, public, file_size_limit, allowed_mime_types\)[\s\S]*'course-audio', 'course-audio', false/);
-  assert.match(sql, /CREATE TABLE IF NOT EXISTS public\.course_audio/);
-  assert.match(sql, /session_id uuid NOT NULL REFERENCES public\.study_sessions\(id\) ON DELETE CASCADE/);
-  assert.match(sql, /CREATE UNIQUE INDEX IF NOT EXISTS course_audio_session_idx/);
-  assert.match(sql, /eleve voit ses audios[\s\S]*\(SELECT auth\.uid\(\)\) = user_id/);
-  assert.match(sql, /eleve voit ses fichiers audio[\s\S]*bucket_id = 'course-audio' AND \(storage\.foldername\(name\)\)\[1\] = \(SELECT auth\.uid\(\)\)::text/);
-  assert.match(sql, /eleve depose ses fichiers audio/);
-  assert.match(sql, /eleve supprime ses fichiers audio/);
-  assert.match(app, /COURSE_AUDIO_BUCKET = 'course-audio'/);
-  assert.match(app, /courseAudioPath\(userId, sessionId\)/);
-  assert.ok(app.includes('${userId}/${sessionId}.mp3'), 'chemin audio par compte');
-  assert.match(app, /async function ensureCourseAudio\(item, userId = signedInUser\?\.id\)/);
-  assert.match(app, /fetchSpeechBuffer\(chunk, profile\.language, 'encouragement'\)/);
-  assert.match(app, /storage\.from\(COURSE_AUDIO_BUCKET\)\.upload\(path, blob, \{ contentType: 'audio\/mpeg', upsert: true/);
-  assert.match(app, /\.upsert\(row, \{ onConflict: 'session_id' \}\)/);
-  assert.match(app, /createSignedUrl\(info\.storage_path, 3600\)/);
-  assert.match(app, /playAudioBlob\(blob\)/);
-  assert.match(app, /async function generateFinishedCourseAudio\(item, userId = signedInUser\?\.id\)/);
-  assert.match(app, /generateFinishedCourseAudio\(finishedItem, userId\)/);
-  assert.match(app, /item\.session_status !== 'completed'/);
-  assert.match(app, /Audio enregistré/);
-  assert.match(app, /storage\.from\(COURSE_AUDIO_BUCKET\)\.remove\(\[audioPath\]\)/);
-  assert.doesNotMatch(app, /courseListen[\s\S]{0,200}id="courseListen"[^>]*onclick[^>]*speak\(courseListenText/);
+test('Mes cours : poubelle rouge sur chaque carte, détail sans aperçu écrit, audio retiré', () => {
+  // Poubelle rouge sur chaque carte de cours (terminés comme en cours).
+  assert.match(app, /deleteBtn\.className = 'course-delete-icon'/);
+  assert.match(app, /deleteBtn\.setAttribute\('aria-label', `Supprimer le cours/);
+  assert.match(app, /deleteBtn\.addEventListener\('click', \(\) => deleteCourse\(item\.id\)\)/);
+  assert.match(app, /head\.append\(title, deleteBtn\)/);
+  assert.match(css, /\.course-delete-icon\{[^}]*color:var\(--danger\)/);
+  assert.match(css, /\.course-delete-icon svg\{/);
+  // Détail : plus aucun aperçu écrit ; seul le téléchargement PDF montre le contenu.
+  assert.doesNotMatch(html, /id="courseSummary"|id="courseBody"|id="courseQuestions"/);
+  assert.doesNotMatch(html, /Synthèse des notions importantes[\s\S]{0,80}courseSummary/);
+  assert.match(html, /id="courseDownloadPdf"[^>]*>Télécharger la fiche PDF<\/button>/);
+  assert.match(html, /L’aperçu écrit du cours n’est plus affiché ici/);
+  assert.doesNotMatch(app, /\$\('courseSummary'\)|\$\('courseBody'\)|\$\('courseQuestions'\)/);
+  assert.match(app, /downloadCoursePdf\(item\)/);
+  // Audio « Écouter » complètement retiré : bouton, génération, lecture, stockage.
+  assert.doesNotMatch(html, /id="courseListen"|id="courseListenLabel"/);
+  assert.doesNotMatch(app, /courseListen|ensureCourseAudio|generateFinishedCourseAudio|fetchCourseAudioText|courseHasStoredAudio|COURSE_AUDIO_BUCKET|Audio enregistré/);
+  assert.doesNotMatch(app, /from\('course_audio'\)|storage\.from\(COURSE_AUDIO_BUCKET\)/);
+  assert.doesNotMatch(sql, /CREATE TABLE IF NOT EXISTS public\.course_audio|INSERT INTO storage\.buckets[\s\S]{0,120}'course-audio'/);
+  assert.match(sql, /DROP TABLE IF EXISTS public\.course_audio;/);
+  assert.match(sql, /DELETE FROM storage\.buckets WHERE id = 'course-audio';/);
 });
 
 test('règle crédit : 1 crédit = 1 cours complet document/photo + 3 questions offertes additionnables ; les questions libres ne sont jamais stockées dans Mes cours', () => {

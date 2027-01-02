@@ -566,7 +566,14 @@ function renderCourses() {
   rows.forEach(item => {
     courseCache.set(item.id, item);
     const card = document.createElement('article'); card.className = 'course-card';
+    const head = document.createElement('div'); head.className = 'course-card-head';
     const title = document.createElement('h3'); title.textContent = item.title || 'Révision';
+    const deleteBtn = document.createElement('button'); deleteBtn.type = 'button'; deleteBtn.className = 'course-delete-icon';
+    deleteBtn.setAttribute('aria-label', `Supprimer le cours ${item.title || 'sans titre'}`);
+    deleteBtn.title = 'Supprimer ce cours';
+    deleteBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-.7 10.2A2 2 0 0 1 15.3 21H8.7a2 2 0 0 1-2-1.8L6 9Zm4 2v6h1.5v-6H10Zm3.5 0v6H15v-6h-1.5Z"/></svg>';
+    deleteBtn.addEventListener('click', () => deleteCourse(item.id));
+    head.append(title, deleteBtn);
     const meta = document.createElement('p'); meta.className = 'course-card-meta';
     meta.textContent = `${subjectOf(item)} · ${item.level || 'Niveau non précisé'} · ${item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : 'Date inconnue'}`;
     const badges = document.createElement('div'); badges.className = 'course-badges';
@@ -578,9 +585,6 @@ function renderCourses() {
     if (item.session_status === 'active' || item.session_status === 'preparing') {
       const badge = document.createElement('span'); badge.className = 'course-badge'; badge.textContent = 'Séance en cours'; badges.append(badge);
     }
-    if (courseHasStoredAudio(item)) {
-      const badge = document.createElement('span'); badge.className = 'course-badge audio'; badge.textContent = 'Audio enregistré'; badges.append(badge);
-    }
     if (item.source_label) {
       const badge = document.createElement('span'); badge.className = 'course-badge'; badge.textContent = item.source_label; badges.append(badge);
     }
@@ -591,7 +595,7 @@ function renderCourses() {
     restartBtn.textContent = restartLabel(item);
     restartBtn.addEventListener('click', () => restartCourse(item.id));
     actions.append(openBtn, restartBtn);
-    card.append(title, meta, badges, actions); list.append(card);
+    card.append(head, meta, badges, actions); list.append(card);
   });
 }
 async function loadCourses() {
@@ -605,12 +609,7 @@ async function loadCourses() {
       .eq('user_id', userId).order('created_at', { ascending: false }).limit(100);
     if (signedInUser?.id !== userId) return;
     if (error || !Array.isArray(data)) throw error || new Error('courses_load_failed');
-    const audioBySession = new Map();
-    try {
-      const { data: audios } = await db.from('course_audio').select('session_id,storage_path,emotion,language,char_count,byte_size,updated_at').eq('user_id', userId).limit(100);
-      (Array.isArray(audios) ? audios : []).forEach(row => audioBySession.set(row.session_id, row));
-    } catch (audioError) { console.warn('course_audio_list_failed', String(audioError?.message || audioError)); }
-    myCourses = data.map(item => ({ ...item, audio_info: audioBySession.get(item.id) || null }));
+    myCourses = data;
     myCoursesSource = 'online'; cacheCourses(myCourses, userId);
   } catch (error) {
     if (signedInUser?.id !== userId) return;
@@ -620,58 +619,10 @@ async function loadCourses() {
   if (signedInUser?.id !== userId) return;
   renderCourses();
 }
-const COURSE_AUDIO_BUCKET = 'course-audio';
-function courseAudioPath(userId, sessionId) { return `${userId}/${sessionId}.mp3`; }
-function courseAudioInfo(item) {
-  const info = item?.audio_info;
-  return info && typeof info === 'object' ? info : null;
-}
-function courseHasStoredAudio(item) { return !!courseAudioInfo(item)?.storage_path; }
-async function fetchCourseAudioText(item, userId = signedInUser?.id) {
-  if (item?.id) {
-    try {
-      const { data } = await db.from('course_audio').select('audio_text').eq('session_id', item.id).eq('user_id', userId).maybeSingle();
-      if (data?.audio_text) return data.audio_text;
-    } catch (error) { console.warn('course_audio_text_unavailable', String(error?.message || error)); }
-  }
-  return courseListenText(item);
-}
-async function ensureCourseAudio(item, userId = signedInUser?.id) {
-  const info = courseAudioInfo(item);
-  const text = await fetchCourseAudioText(item, userId);
-  const profile = currentProfile();
-  const fresh = !!(info && info.storage_path && info.audio_text === text && info.language === profile.language);
-  if (fresh) return info;
-  const buffers = [];
-  for (const chunk of speechChunks(text)) {
-    const buffer = await voiceAgent.fetchSpeechBuffer(chunk, profile.language, 'encouragement');
-    if (!buffer) throw new Error('voice_language_unsupported');
-    buffers.push(buffer);
-  }
-  const path = courseAudioPath(userId, item.id);
-  const blob = new Blob(buffers, { type: 'audio/mpeg' });
-  const { error: uploadError } = await db.storage.from(COURSE_AUDIO_BUCKET).upload(path, blob, { contentType: 'audio/mpeg', upsert: true, cacheControl: '3600' });
-  if (uploadError) throw uploadError;
-  const row = { session_id: item.id, user_id: userId, storage_path: path, emotion: 'encouragement', language: profile.language, char_count: text.length, byte_size: blob.size, audio_text: text, updated_at: new Date().toISOString() };
-  const { data, error } = await db.from('course_audio').upsert(row, { onConflict: 'session_id' }).select('storage_path,emotion,language,char_count,byte_size,updated_at').maybeSingle();
-  if (error) throw error;
-  const freshInfo = data || { storage_path: path, emotion: 'encouragement', language: profile.language, char_count: text.length, byte_size: blob.size };
-  item.audio_info = freshInfo; courseCache.set(item.id, item);
-  return freshInfo;
-}
-async function generateFinishedCourseAudio(item, userId = signedInUser?.id) {
-  if (!item?.id || !userId || !navigator.onLine || !isStoredCourse(item)) return null;
-  try { return await ensureCourseAudio(item, userId); }
-  catch (error) { console.warn('course_audio_generation_failed', String(error?.message || error)); return null; }
-}
-function courseListenText(item) {
-  if (item.lesson) return [item.lesson.overview, item.summary].filter(Boolean).join('\n\n').slice(0, 3000);
-  const parts = [];
-  if (item.summary) parts.push(`Synthèse. ${item.summary}`);
-  if (item.course_text) parts.push(item.course_text);
-  if (Array.isArray(item.weak_topics) && item.weak_topics.length) parts.push(`Notions à revoir : ${item.weak_topics.join('. ')}`);
-  return parts.join('\n\n').slice(0, 3000) || 'Ce cours ne contient pas encore d’explication à réécouter.';
-}
+// L’audio stocké des cours terminés (« Écouter » dans Mes cours) a été
+// retiré à la demande : plus aucun bouton, plus aucune génération, plus
+// aucune lecture ni aucun stockage d’audio par cours. Le contenu complet
+// reste disponible uniquement dans la fiche PDF téléchargée.
 function openCourse(id) {
   const item = courseCache.get(id) || myCourses.find(x => x.id === id);
   if (!item) return;
@@ -683,41 +634,10 @@ function openCourse(id) {
     item.source_label || '', score !== null && !Number.isNaN(score) ? `Score : ${score} % (${valid ? 'Validé' : 'À améliorer'})` : ''
   ].filter(Boolean).join(' · ');
   $('courseDetailStatus').textContent = navigator.onLine ? '' : 'Hors ligne : lecture et fiche PDF restent disponibles sur cet appareil.';
-  const summary = $('courseSummary'); summary.replaceChildren();
-  const sumP = document.createElement('p'); sumP.className = 'pre-wrap';
-  sumP.textContent = item.summary || 'Aucune synthèse automatique n’est encore enregistrée pour ce cours. L’explication complète ci-dessous reste consultable.';
-  summary.append(sumP);
-  const body = $('courseBody'); body.replaceChildren();
-  if (item.lesson) body.append(...lessonArchive(item.lesson).map(({ heading, text }) => textElement(heading ? 'h4' : 'p', text, 'pre-wrap')));
-  const bodyP = textElement('p', item.course_text || 'Le texte de ce cours n’est pas disponible pour le moment.', 'pre-wrap');
-  if (item.lesson) {
-    const original = document.createElement('details');
-    original.append(textElement('summary', 'Voir le texte lu dans ton document'), bodyP); body.append(original);
-  } else body.append(bodyP);
-  const qsBox = $('courseQuestions'); qsBox.replaceChildren();
-  const questions = archivedQuestions(item);
-  if (!questions.length) {
-    const empty = document.createElement('p'); empty.className = 'empty-state'; empty.textContent = 'Aucune question enregistrée pour ce cours.'; qsBox.append(empty);
-  } else {
-    questions.forEach((q, index) => {
-      const box = document.createElement('div'); box.className = 'course-qa';
-      const qp = document.createElement('p'); qp.className = 'qa-q'; qp.textContent = `${index + 1}. ${q.q || 'Question'}`;
-      const ap = document.createElement('p'); ap.className = 'qa-a'; ap.textContent = `Réponse attendue : ${q.a || '—'}`;
-      box.append(qp, ap);
-      if (q.last_answer) { const lp = document.createElement('p'); lp.className = 'qa-a'; lp.textContent = answerLine(q); box.append(lp); }
-      (q.corrections || []).forEach(text => box.append(textElement('p', `Tata Prof : ${text}`, 'qa-a')));
-      if (q.source) { const sp = document.createElement('p'); sp.className = 'qa-src'; sp.textContent = `Référence : ${q.source}`; box.append(sp); }
-      qsBox.append(box);
-    });
-  }
-  if (Array.isArray(item.weak_topics) && item.weak_topics.length) {
-    const weak = document.createElement('p'); weak.className = 'pre-wrap'; weak.textContent = `Notions à revoir : ${item.weak_topics.join(' / ')}`; qsBox.append(weak);
-  }
+  // Pas d’aperçu écrit dans le détail : synthèse, explications, questions et
+  // corrections sont lus uniquement dans la fiche PDF téléchargée. Cela
+  // évite le très long défilement actuel sous la liste des cours.
   $('courseRestart').textContent = restartLabel(item);
-  const listenBtn = $('courseListen'), listenLabel = $('courseListenLabel');
-  const finished = item.session_status === 'completed';
-  if (listenBtn) listenBtn.disabled = !finished;
-  if (listenLabel) listenLabel.textContent = !finished ? 'Audio après la fin de la séance' : (courseHasStoredAudio(item) ? 'Réécouter l’enregistrement' : (item.lesson ? 'Écouter la synthèse' : 'Écouter l’explication'));
   $('courseDetail').hidden = false;
   $('courseDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -797,10 +717,8 @@ async function deleteCourse(id) {
   const label = item?.title || 'ce cours';
   if (!window.confirm(`Supprimer « ${label} » de ton espace personnel ? Cette action est définitive.`)) return;
   try {
-    const audioPath = courseAudioInfo(item)?.storage_path || courseAudioPath(userId, id);
     const { error } = await db.from('study_sessions').delete().eq('id', id).eq('user_id', userId);
     if (error) throw error;
-    db.storage.from(COURSE_AUDIO_BUCKET).remove([audioPath]).catch(() => {});
     if (signedInUser?.id !== userId) return;
     myCourses = myCourses.filter(x => x.id !== id); courseCache.delete(id);
     cacheCourses(myCourses, userId);
@@ -819,33 +737,6 @@ if ($('courseDetailClose')) $('courseDetailClose').onclick = closeCourse;
 if ($('courseRestart')) $('courseRestart').onclick = () => { if (openCourseId) restartCourse(openCourseId); };
 if ($('courseDelete')) $('courseDelete').onclick = () => { if (openCourseId) deleteCourse(openCourseId); };
 if ($('courseDownloadPdf')) $('courseDownloadPdf').onclick = () => { const item = openCourseId ? (courseCache.get(openCourseId) || myCourses.find(x => x.id === openCourseId)) : null; if (item) downloadCoursePdf(item); };
-if ($('courseListen')) $('courseListen').onclick = async () => {
-  const item = openCourseId ? (courseCache.get(openCourseId) || myCourses.find(x => x.id === openCourseId)) : null;
-  if (!item) return;
-  const userId = signedInUser?.id;
-  if (!userId) return;
-  if (item.session_status !== 'completed') { $('courseDetailStatus').textContent = 'La réécoute concerne les cours terminés, dans « Mes cours ». Termine la séance pour enregistrer son audio.'; return; }
-  const label = $('courseListenLabel'), btn = $('courseListen');
-  const restore = () => { if (btn) btn.disabled = false; if (label) label.textContent = courseHasStoredAudio(item) ? 'Réécouter l’enregistrement' : (item.lesson ? 'Écouter la synthèse' : 'Écouter l’explication'); };
-  if (!navigator.onLine) { $('courseDetailStatus').textContent = 'La réécoute vocale nécessite une connexion (fichier audio dans Supabase). Le texte et la fiche restent lisibles hors ligne.'; return; }
-  try {
-    if (btn) btn.disabled = true;
-    if (label) label.textContent = 'Préparation de l’audio…';
-    const info = await ensureCourseAudio(item, userId);
-    if (signedInUser?.id !== userId) return;
-    const { data: signed, error: signError } = await db.storage.from(COURSE_AUDIO_BUCKET).createSignedUrl(info.storage_path, 3600);
-    if (signError || !signed?.signedUrl) throw signError || new Error('audio_url_unavailable');
-    const response = await fetch(signed.signedUrl);
-    if (!response.ok) throw new Error('audio_download_failed');
-    const blob = await response.blob();
-    if (label) label.textContent = 'Lecture en cours…';
-    await voiceAgent.playAudioBlob(blob);
-    $('courseDetailStatus').textContent = 'Audio enregistré dans Supabase et relu depuis ton espace « Mes cours » (aucune nouvelle génération).';
-  } catch (error) {
-    console.error('course_listen_failed', String(error?.message || error));
-    $('courseDetailStatus').textContent = 'Impossible de lire l’enregistrement pour le moment. Vérifie ta connexion puis réessaie — le texte reste lisible.';
-  } finally { restore(); }
-};
 window.addEventListener('offline', () => { if (!$('courses').hidden) renderCourses(); });
 window.addEventListener('online', () => { if (!$('courses').hidden) loadCourses(); });
 async function restartCourse(id) {
@@ -1920,11 +1811,5 @@ $('next').onclick = async () => {
   $('score').textContent = `${percent} %`;
   $('bilan').textContent = weak.length ? `À revoir : ${weak.join(' / ')}` : 'Aucune question à revoir.';
   db.from('results').insert({ user_id: userId, score: percent, weak: weak.join(' / ') }).then(({ error }) => error && console.error('result_save_failed', error.message));
-  const finishedItem = { id: completedSessionId, summary: courseSummaryText(), course_text: course, weak_topics: [...weak], session_status: 'completed' };
-  generateFinishedCourseAudio(finishedItem, userId).then(info => {
-    if (!info || signedInUser?.id !== userId) return;
-    const cached = courseCache.get(completedSessionId) || myCourses.find(x => x.id === completedSessionId);
-    if (cached) { cached.audio_info = info; courseCache.set(completedSessionId, cached); cacheCourses(myCourses.map(x => x.id === completedSessionId ? { ...x, audio_info: info } : x), userId); }
-  });
   say(`Ta compréhension est de ${percent} pour cent. ${percent >= 80 ? 'Je suis fière de toi !' : percent >= 50 ? 'C’est un bon début, continuons.' : 'On reprend les notions ensemble.'}`, percent >= 80 ? 'fierte' : 'encouragement');
 };
