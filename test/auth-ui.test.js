@@ -293,38 +293,31 @@ test('réponse orale garantie : la réponse directe est toujours prononcée, mê
   assert.match(app, /say\(result\.answer, VOICE_EMOTIONS\.includes\(result\.emotion\) \? result\.emotion : 'encouragement'\);/);
 });
 
-test('carte photo : le 1er bouton ouvre la caméra intégrée, le 2e garde la galerie', () => {
-  // Le 1er bouton (« Ouvrir l’appareil photo ») photographie directement
-  // dans l’application via getUserMedia : avant, il ouvrait l’input file
-  // « capture », que les navigateurs mobiles traitent comme la galerie.
+test('carte photo : le 1er bouton ouvre directement la caméra du téléphone, le 2e garde la galerie', () => {
+  // Demande de l'utilisateur : simple et direct. Un clic sur « Ouvrir
+  // l'appareil photo » doit ouvrir la caméra native du téléphone connecté
+  // (pour photographier un cahier ou un document physique), sans fenêtre
+  // intermédiaire dans l'application. C'est l'input #camera en capture
+  // « environment » (et SANS « multiple ») qui déclenche la caméra native
+  // sur mobile ; la version précédente (fenêtre getUserMedia intégrée)
+  // ne s'ouvrait pas directement chez l'utilisateur, elle est retirée.
   assert.match(html, /<button id="cameraButton"[^>]*><span id="cameraLabel">Ouvrir l’appareil photo<\/span>/);
   assert.match(html, /<button id="galleryButton"[^>]*>Choisir dans la galerie/);
-  assert.match(html, /<div id="cameraView"[^>]*hidden[^>]*>/);
-  assert.match(html, /<video id="cameraVideo" autoplay playsinline muted><\/video>/);
-  assert.match(html, /<button id="cameraCapture"[^>]*>Capturer la page<\/button>/);
-  assert.match(html, /<button id="cameraDone"[^>]*>Terminer<\/button>/);
-  assert.match(html, /<button id="cameraCancel"[^>]*>Annuler<\/button>/);
   assert.match(html, /<input id="camera" type="file" accept="image\/\*" capture="environment" hidden>/);
   assert.match(html, /<input id="gallery" type="file" accept="image\/\*" multiple hidden>/);
-  assert.match(app, /\$\('cameraButton'\)\.onclick = \(\) => \{ openCamera\(\); \};/);
-  assert.match(app, /navigator\.mediaDevices\.getUserMedia\(\{ video: \{ facingMode: \{ ideal: 'environment' \} \}, audio: false \}\)/);
-  assert.match(app, /function captureCameraPhoto\(\)/);
-  assert.match(app, /new File\(\[blob\], `photo-cours-/);
-  assert.match(app, /selectFiles\(\[\.\.\.files\.filter\(isPhoto\), file\]\)/);
-  // Repli : si la caméra intégrée est refusée, l’appareil natif s’ouvre.
-  assert.match(app, /camera_unavailable[\s\S]{0,300}\$\('camera'\)\.click\(\);/);
-  assert.match(app, /if \(!navigator\.mediaDevices\?\.\getUserMedia\) \{ \$\('camera'\)\.click\(\); return; \}/);
-  // Fermeture propre : les pistes vidéo sont coupées (boutons, navigation, déconnexion).
-  assert.match(app, /function closeCamera\(\) \{[\s\S]*?getTracks\(\)\.forEach\(track => track\.stop\(\)\)/);
-  assert.match(app, /if \(target !== 'home'\) closeCamera\(\);/);
-  assert.match(app, /clearSpokenText\(\);\s*closeCamera\(\);/);
+  // Aucune fenêtre caméra intégrée ne doit subsister.
+  assert.doesNotMatch(html, /id="cameraView"|id="cameraVideo"|id="cameraCapture"|id="cameraDone"|id="cameraCancel"/);
+  assert.doesNotMatch(app, /function closeCamera|function captureCameraPhoto|function openCamera\(\)/);
+  assert.doesNotMatch(app, /getUserMedia\(\{ video:/);
+  assert.doesNotMatch(css, /\.camera-view|\.camera-actions/);
+  // Le 1er bouton appelle immédiatement l'input capture (caméra native),
+  // sauf si la limite de pages est déjà atteinte.
+  assert.match(app, /\$\('cameraButton'\)\.onclick = \(\) => openPhoneCamera\(\);/);
+  assert.match(app, /function openPhoneCamera\(\) \{[\s\S]*?if \(files\.filter\(isPhoto\)\.length >= MAX_PHOTOS\) \{[\s\S]*?\$\('camera'\)\.click\(\);\s*\}/);
+  assert.match(app, /\$\('camera'\)\.onchange = addPhotos;/);
   // Le 2e bouton reste le sélecteur de galerie multiple, inchangé.
   assert.match(app, /\$\('galleryButton'\)\.onclick = \(\) => \$\('gallery'\)\.click\(\);/);
   assert.match(app, /\$\('gallery'\)\.onchange = addPhotos;/);
-  assert.doesNotMatch(app, /\$\('cameraButton'\)\.onclick = \(\) => \$\('camera'\)\.click\(\)/);
-  // Mise en forme de la fenêtre caméra, aux couleurs de l’application.
-  assert.match(css, /\.camera-view\{[^}]*border:1px solid var\(--gold\)/);
-  assert.match(css, /\.camera-view video\{display:block;width:100%;max-height:46vh/);
 });
 
 test('deux langues seulement : français par défaut et arabe, voix arabe explicite', () => {
