@@ -25,6 +25,48 @@ function setVoiceStatus(text, state = 'disconnected') {
   $('voiceStatus').textContent = text;
   $('voiceDot').className = `voice-indicator ${state}`;
 }
+// Fenêtre où Tata Prof parle en ce moment : accueil, leçon, quiz, fin de
+// séance ou questions directes. Le texte défilant n'est écrit QUE dans le
+// bandeau de cette fenêtre : il ne peut donc jamais apparaître sur les
+// autres cartes (Accueil, Mes cours, Progression, Profil…).
+function activeSpeechView() {
+  for (const view of ['direct', 'lesson', 'quiz', 'end', 'home']) if (!$(view).hidden) return view;
+  return 'home';
+}
+let speechView = 'home';
+// Tempo du défilement aligné sur la voix : Deepgram parle à 0,85-1,0 selon
+// l'émotion (voir api/deepgram-speak.js) et le repli navigateur suit les
+// mêmes débits. À ~150 mots/min à vitesse 1, il faut donc ~470 ms/mot à
+// 0,85 : l'ancien 90 ms/mot finissait bien avant la fin de la dictée.
+function speechWordDelay(emotion) {
+  const speed = { neutre: 0.85, encouragement: 0.85, fierte: 0.9, surprise: 0.95, colere: 1 }[validEmotion(emotion)] || 0.85;
+  return Math.round(400 / speed);
+}
+// Écrit le texte parlé dans le bandeau `#cap` de la fenêtre active, mot à
+// mot, en couleurs bordeaux et doré (un mot doré sur quatre). Le bandeau
+// est relogé dans la fenêtre active : chaque carte garde son propre texte.
+function showSpokenText(text, emotion = 'neutre') {
+  const cap = $('cap');
+  const host = $(speechView);
+  if (!cap || !host) return;
+  if (cap.parentElement !== host) host.prepend(cap);
+  cap.hidden = false;
+  cap.textContent = '';
+  const words = String(text).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const delay = speechWordDelay(emotion);
+  words.forEach((word, index) => {
+    const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
+    element.textContent = `${word} `;
+    element.style.animationDelay = `${index * delay}ms`;
+    cap.append(element);
+  });
+}
+function clearSpokenText() {
+  const cap = $('cap');
+  if (!cap) return;
+  cap.textContent = '';
+  cap.hidden = true;
+}
 function say(text, expression = '') {
   if (!signedInUser) {
     const feedback = $('authFeedback');
@@ -33,16 +75,11 @@ function say(text, expression = '') {
   }
   const emotion = expressionToEmotion(expression);
   mood(emotionMood(emotion) || expression);
-  // Texte parlé affiché sous l'avatar, mot à mot en couleurs, au rythme de
-  // la voix : accueil (salutation), quiz, fin de séance ET questions
-  // directes. La réponse directe complète reste aussi affichée dans son fil.
-  $('cap').textContent = '';
-  String(text).split(' ').forEach((word, index) => {
-    const element = document.createElement(index % 4 === 1 ? 'b' : 'span');
-    element.textContent = `${word} `;
-    element.style.animationDelay = `${index * 90}ms`;
-    $('cap').append(element);
-  });
+  // Le texte défilant se place dans la fenêtre active (accueil, leçon,
+  // quiz, fin, questions directes) et suit le tempo de la voix. La
+  // réponse directe complète reste aussi affichée dans son fil.
+  speechView = activeSpeechView();
+  showSpokenText(text, emotion);
   if (voice) voiceAgent.speak(text, emotion).catch(error => {
     console.error('voice_speech_failed', String(error?.message || error));
     setVoiceStatus('Connexion vocale nécessaire', 'error');
@@ -380,10 +417,17 @@ function showView(view) {
     $('login').hidden = false;
     for (const page of ALL_PAGES) $(page).hidden = true;
     setNavVisible(false);
+    clearSpokenText();
     return false;
   }
   const target = ALL_PAGES.includes(view) ? view : 'home';
   for (const page of ALL_PAGES) $(page).hidden = page !== target;
+  // Chaque carte garde son propre texte : en changeant de fenêtre, on
+  // coupe la dictée en cours et on vide le bandeau défilant, pour qu'aucun
+  // texte de la carte précédente n'apparaisse sur la nouvelle.
+  speechView = target;
+  voiceAgent.clearAudio();
+  clearSpokenText();
   setNavVisible(!!signedInUser && PAGE_VIEWS.includes(target));
   document.querySelectorAll('.nav-item').forEach(button => {
     const active = button.dataset.view === target;
@@ -1069,7 +1113,8 @@ function clearPersonalUi() {
   applyProfile({});
   for (const page of ALL_PAGES) $(page).hidden = true;
   setNavVisible(false);
-  $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('directFollowup').value = ''; $('directThread').replaceChildren(); directTurns = []; directRemaining = null; updateDirectQuota();
+  clearSpokenText();
+  $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('directFollowup').value = ''; $('directThread').replaceChildren(); directTurns = []; directRemaining = null; updateDirectQuota(); updateDirectPdfButton();
   $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
   $('answerVoice').classList.remove('listening'); const micReset = $('answerVoiceLabel'); if (micReset) micReset.textContent = 'Parler à Tata Prof'; $('answerVoice').disabled = false;
@@ -1399,6 +1444,44 @@ function updateDirectQuota() {
   const n = Number(directRemaining);
   el.textContent = n > 0 ? `Plus que ${n} question${n > 1 ? 's' : ''} libre${n > 1 ? 's' : ''} offerte${n > 1 ? 's' : ''} (3 par crédit acheté, additionnées à ton solde). Les précisions sur une réponse ne comptent pas.` : 'Tes questions libres offertes sont épuisées. Les précisions sur la dernière réponse restent possibles.';
 }
+function updateDirectPdfButton() {
+  const button = $('directPdf'); if (!button) return;
+  const hasTurns = directTurns.some(turn => turn.question?.trim() && turn.answer?.trim());
+  button.hidden = !hasTurns;
+  button.disabled = !hasTurns;
+}
+// PDF de la série questions-réponses posées à Tata Prof sur cette carte,
+// dans le même style que la fiche de révision (en-tête bordeaux).
+function downloadDirectPdf() {
+  const turns = directTurns.filter(turn => turn.question?.trim() && turn.answer?.trim());
+  const jsPDF = window.jspdf?.jsPDF;
+  if (!turns.length || !jsPDF) {
+    $('directStatus').textContent = !jsPDF ? 'La génération PDF nécessite la bibliothèque jsPDF, absente de cette page.' : 'Pose d’abord une question à Tata Prof pour pouvoir télécharger le PDF.';
+    return;
+  }
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const margin = 48, width = doc.internal.pageSize.getWidth() - margin * 2;
+  let y = margin;
+  const wrap = (text, size, style = 'normal') => {
+    doc.setFont('helvetica', style); doc.setFontSize(size);
+    doc.splitTextToSize(pdfText(text), width).forEach(line => {
+      if (y > doc.internal.pageSize.getHeight() - margin) { doc.addPage(); y = margin; }
+      doc.text(line, margin, y); y += size * 1.35;
+    });
+    y += 4;
+  };
+  doc.setFillColor(75, 23, 44); doc.rect(0, 0, doc.internal.pageSize.getWidth(), 64, 'F');
+  doc.setTextColor(255, 250, 242); doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+  doc.text('Tata Prof — Mes questions et réponses', margin, 40);
+  doc.setTextColor(30, 30, 30); y = 96;
+  wrap(new Date().toLocaleDateString('fr-FR'), 11);
+  turns.forEach((turn, index) => {
+    wrap(`${index + 1}. ${turn.question}`, 12, 'bold');
+    wrap(turn.answer, 11);
+  });
+  doc.save(`tata-prof-mes-questions-${new Date().toISOString().slice(0, 10)}.pdf`);
+  $('directStatus').textContent = 'PDF téléchargé : tes questions et les réponses de Tata Prof.';
+}
 function renderDirectTurn(turn) {
   const card = document.createElement('article'); card.className = 'direct-turn';
   const kind = document.createElement('span'); kind.className = 'direct-kind';
@@ -1424,6 +1507,7 @@ async function askDirectQuestion(question, { clarification = false } = {}) {
     directTurns.push(turn); renderDirectTurn(turn);
     if (result.remaining !== undefined && result.remaining !== null) directRemaining = result.remaining;
     updateDirectQuota();
+    updateDirectPdfButton();
     $('directStatus').textContent = '';
     say(result.answer, VOICE_EMOTIONS.includes(result.emotion) ? result.emotion : 'encouragement');
   } catch (error) {
@@ -1458,6 +1542,7 @@ $('askFollowup').onclick = async () => {
   $('directFollowup').value = ''; $('askFollowup').disabled = true;
   await askDirectQuestion(question, { clarification: true });
 };
+$('directPdf').onclick = () => downloadDirectPdf();
 $('directBack').onclick = () => showView('home');
 async function dictateTo(buttonId, labelId, fieldId, doneMessage) {
   try { await voiceAgent.startListening({ buttonId, labelId, fieldId, idleLabel: 'Dicter', doneMessage }); }
@@ -1596,7 +1681,9 @@ function setTutorBusy(busy, message = '') {
   $('tutorStatus').textContent = message;
 }
 function speakLesson(text, emotion = 'encouragement') {
-  mood(emotionMood(emotion)); $('cap').textContent = lesson?.title || '';
+  mood(emotionMood(emotion));
+  speechView = activeSpeechView();
+  showSpokenText(text, emotion);
   if (voice) voiceAgent.speak(text, emotion).catch(error => console.error('voice_speech_failed', String(error?.message || error)));
 }
 function openLesson() {
