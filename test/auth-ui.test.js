@@ -148,9 +148,21 @@ test('questions directes : carte cliquable sans champ, saisie unique dans la vue
   assert.doesNotMatch(html, /Si ta demande est ambiguë, Tata Prof te posera une seule courte question/);
   assert.doesNotMatch(app, /Quelle question t'amène aujourd'hui/);
   assert.match(app, /if \(directTurns\.length\) return;\s*say\('Bonjour, et bienvenue ! Aujourd’hui, qu’as-tu envie de comprendre ou d’apprendre \? Pose ta question avec tes propres mots : je t’explique calmement, pas à pas, jusqu’à ce que ce soit clair pour toi\.', 'encouragement'\);/);
-  // Effacement automatique du texte défilant en fin de dictée.
+  // Synchro voix/texte demandée par l'utilisateur : le défilement ne
+  // démarre qu'au vrai départ du son (avant, le texte arrivait ~3 s
+  // après la parole), et il reste affiché 20 s après la fin de la
+  // parole au lieu de s'effacer avant la fin de la dictée.
   assert.match(app, /let spokenTextTimer = null;/);
-  assert.match(app, /spokenTextTimer = setTimeout\(\(\) => clearSpokenText\(\), words\.length \* delay \+ 1200\);/);
+  assert.match(app, /const SPOKEN_TEXT_HOLD_MS = 20000;/);
+  assert.match(app, /spokenTextTimer = setTimeout\(\(\) => clearSpokenText\(\), words\.length \* delay \+ SPOKEN_TEXT_HOLD_MS\);/);
+  assert.doesNotMatch(app, /words\.length \* delay \+ 1200/);
+  assert.match(app, /function showSpokenText\(text, emotion = 'neutre', \{ syncToSpeech = false \} = \{\}\)/);
+  assert.match(app, /speechStartWaiters\.add\(startNow\);/);
+  assert.match(app, /function notifySpeechStarted\(\)/);
+  assert.match(app, /showSpokenText\(text, emotion, \{ syncToSpeech: true \}\);/);
+  assert.match(app, /source\.start\(\);[^}]*notifySpeechStarted\(\);/);
+  assert.match(app, /media\.onplaying = \(\) => notifySpeechStarted\(\);/);
+  assert.match(app, /utterance\.onstart = \(\) => \{[^}]*notifySpeechStarted\(\); \};/);
   assert.match(app, /function clearSpokenText\(\) \{\s*if \(spokenTextTimer\) \{ clearTimeout\(spokenTextTimer\); spokenTextTimer = null; \}/);
   assert.match(app, /directQuestions|3 questions|questions libres/);
   assert.match(app, /showView\('direct'\)/);
@@ -263,12 +275,15 @@ test('questions directes : réponse confinée à sa vue, champ large et micro en
   // mémoire (directTurns) pour le bouton PDF, sans surcharger la page.
   assert.doesNotMatch(app, /const inQuiz =/);
   assert.doesNotMatch(app, /const onHome =/);
-  assert.match(app, /function showSpokenText\(text, emotion = 'neutre'\)/);
+  assert.match(app, /function showSpokenText\(text, emotion = 'neutre', \{ syncToSpeech = false \} = \{\}\)/);
   assert.match(app, /if \(cap\.parentElement !== host\) host\.prepend\(cap\);/);
   assert.match(app, /cap\.textContent = '';/);
   assert.match(app, /String\(text\)\.replace\(\/\\s\+\/g, ' '\)\.trim\(\)\.split\(' '\)/);
   assert.match(app, /element\.style\.animationDelay = `\$\{index \* delay\}ms`;/);
   assert.match(app, /400 \/ speed/);
+  // Le défilement attend le vrai départ du son ; filet de sécurité à 4 s
+  // si aucun son ne démarre (voix coupée ou échec réseau).
+  assert.match(app, /setTimeout\(startNow, 4000\);/);
   assert.match(app, /speechView = target;\s*voiceAgent\.clearAudio\(\);\s*clearSpokenText\(\);/);
   assert.match(app, /function clearSpokenText\(\)/);
   assert.match(css, /\.view #cap\{[^}]*border-radius:16px/);
