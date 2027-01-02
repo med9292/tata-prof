@@ -535,6 +535,9 @@ function filteredCourses() {
   return rows;
 }
 function restartLabel(item) {
+  // Libellés des cartes uniquement : reprise d’une séance en cours, ou
+  // recommencer le quiz d’un ancien cours sans texte de leçon. Le détail
+  // d’un cours terminé n’affiche plus aucun bouton « Refaire la séance ».
   if (['active', 'preparing'].includes(item.session_status)) return 'Reprendre mon cours';
   if (!item.lesson) return 'Recommencer le quiz';
   return item.weak_topics?.length ? 'Revoir les notions faibles (sans crédit)' : 'Refaire l’évaluation (sans crédit)';
@@ -637,7 +640,8 @@ function openCourse(id) {
   // Pas d’aperçu écrit dans le détail : synthèse, explications, questions et
   // corrections sont lus uniquement dans la fiche PDF téléchargée. Cela
   // évite le très long défilement actuel sous la liste des cours.
-  $('courseRestart').textContent = restartLabel(item);
+  // Pas de bouton « Refaire la séance » dans le détail d’un cours terminé :
+  // seuls le téléchargement PDF et la suppression y restent.
   $('courseDetail').hidden = false;
   $('courseDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -734,7 +738,6 @@ $('courseSearch')?.addEventListener('input', renderCourses);
 $('courseSubjectFilter')?.addEventListener('change', renderCourses);
 $('courseSort')?.addEventListener('change', renderCourses);
 if ($('courseDetailClose')) $('courseDetailClose').onclick = closeCourse;
-if ($('courseRestart')) $('courseRestart').onclick = () => { if (openCourseId) restartCourse(openCourseId); };
 if ($('courseDelete')) $('courseDelete').onclick = () => { if (openCourseId) deleteCourse(openCourseId); };
 if ($('courseDownloadPdf')) $('courseDownloadPdf').onclick = () => { const item = openCourseId ? (courseCache.get(openCourseId) || myCourses.find(x => x.id === openCourseId)) : null; if (item) downloadCoursePdf(item); };
 window.addEventListener('offline', () => { if (!$('courses').hidden) renderCourses(); });
