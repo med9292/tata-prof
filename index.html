@@ -78,6 +78,20 @@
         </div>
         <input id="camera" type="file" accept="image/*" capture="environment" hidden>
         <input id="gallery" type="file" accept="image/*" multiple hidden>
+        <!-- Caméra intégrée : le 1er bouton photographie directement ici,
+             sans passer par la galerie. Le 2e bouton garde la galerie. -->
+        <div id="cameraView" class="camera-view" hidden role="dialog" aria-modal="true" aria-labelledby="cameraViewTitle">
+          <h3 id="cameraViewTitle">Photographie ta page</h3>
+          <p class="camera-help">Cadre la page entière, puis appuie sur « Capturer ». Tu peux photographier plusieurs pages, puis « Terminer ».</p>
+          <video id="cameraVideo" autoplay playsinline muted></video>
+          <canvas id="cameraCanvas" hidden></canvas>
+          <p id="cameraStatus" class="camera-status" role="status" aria-live="polite"></p>
+          <div class="camera-actions">
+            <button id="cameraCapture" type="button">Capturer la page</button>
+            <button id="cameraDone" type="button" class="sec">Terminer</button>
+            <button id="cameraCancel" type="button" class="sec">Annuler</button>
+          </div>
+        </div>
       </div>
 
       <button id="openDirect" type="button" class="mode-card topic-card" aria-label="Poser une question à Tata Prof">

@@ -428,6 +428,8 @@ function showView(view) {
   speechView = target;
   voiceAgent.clearAudio();
   clearSpokenText();
+  // Quitter la carte photo coupe la caméra intégrée (voyant éteint).
+  if (target !== 'home') closeCamera();
   setNavVisible(!!signedInUser && PAGE_VIEWS.includes(target));
   document.querySelectorAll('.nav-item').forEach(button => {
     const active = button.dataset.view === target;
@@ -1114,6 +1116,7 @@ function clearPersonalUi() {
   for (const page of ALL_PAGES) $(page).hidden = true;
   setNavVisible(false);
   clearSpokenText();
+  closeCamera();
   $('names').textContent = ''; $('file').value = ''; $('camera').value = ''; $('directFollowup').value = ''; $('directThread').replaceChildren(); directTurns = []; directRemaining = null; updateDirectQuota(); updateDirectPdfButton();
   $('courseQuantity').value = '1'; updateOrderTotal(); updateCourseInputs();
   $('quizCounter').textContent = ''; $('questionText').textContent = ''; $('questionSource').textContent = ''; $('questionSource').hidden = true; $('ans').value = '';
@@ -1278,11 +1281,67 @@ function addPhotos(event) {
   event.target.value = '';
   if (added.length) selectFiles([...files.filter(isPhoto), ...added]);
 }
+// Caméra intégrée (2e carte, 1er bouton) : la photo est prise directement
+// dans l'application, sans passer par la galerie. Le 2e bouton garde le
+// sélecteur de galerie ci-dessous. Si le navigateur refuse l'accès à la
+// caméra (permission, contexte non sécurisé…), on retombe sur l'appareil
+// photo natif via l'input capture, pour ne jamais bloquer l'élève.
+let cameraStream = null;
+function closeCamera() {
+  cameraStream?.getTracks().forEach(track => track.stop());
+  cameraStream = null;
+  const video = $('cameraVideo');
+  if (video) { video.pause(); video.srcObject = null; }
+  const view = $('cameraView');
+  if (view) view.hidden = true;
+  const button = $('cameraButton');
+  if (button) button.disabled = false;
+}
+async function openCamera() {
+  const view = $('cameraView'), video = $('cameraVideo'), status = $('cameraStatus');
+  const remaining = MAX_PHOTOS - files.filter(isPhoto).length;
+  if (remaining <= 0) { $('readStatus').textContent = `Maximum ${MAX_PHOTOS} photos par leçon : retire une page pour en photographier une autre.`; return; }
+  if (!navigator.mediaDevices?.getUserMedia) { $('camera').click(); return; }
+  $('cameraButton').disabled = true;
+  view.hidden = false;
+  status.textContent = 'Ouverture de l’appareil photo…';
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  } catch (error) {
+    console.warn('camera_unavailable', String(error?.name || error));
+    closeCamera();
+    $('readStatus').textContent = 'Appareil photo intégré indisponible : utilise l’appareil photo de ton téléphone.';
+    $('camera').click();
+    return;
+  }
+  video.srcObject = cameraStream;
+  try { await video.play(); } catch {}
+  status.textContent = `Plus que ${remaining} page${remaining > 1 ? 's' : ''} à photographier (maximum ${MAX_PHOTOS}).`;
+  $('cameraCapture').focus();
+}
+function captureCameraPhoto() {
+  const video = $('cameraVideo'), canvas = $('cameraCanvas');
+  const width = video.videoWidth, height = video.videoHeight;
+  if (!width || !height) { $('cameraStatus').textContent = 'La caméra n’est pas encore prête, réessaie dans un instant.'; return; }
+  canvas.width = width; canvas.height = height;
+  canvas.getContext('2d').drawImage(video, 0, 0, width, height);
+  canvas.toBlob(blob => {
+    if (!blob) { $('cameraStatus').textContent = 'La photo n’a pas pu être prise. Réessaie.'; return; }
+    const file = new File([blob], `photo-cours-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { type: 'image/jpeg' });
+    selectFiles([...files.filter(isPhoto), file]);
+    const remaining = MAX_PHOTOS - files.filter(isPhoto).length;
+    $('cameraStatus').textContent = remaining > 0 ? `Page photographiée. Plus que ${remaining} page${remaining > 1 ? 's' : ''} possible${remaining > 1 ? 's' : ''}.` : `Maximum ${MAX_PHOTOS} photos atteint : appuie sur « Terminer ».`;
+    $('cameraCapture').focus();
+  }, 'image/jpeg', 0.85);
+}
 $('file').onchange = event => { const chosen = [...event.target.files]; event.target.value = ''; if (chosen.length) { selectFiles(chosen); files.filter(file => !isPhoto(file)).forEach(countDocumentSections); } };
 $('camera').onchange = addPhotos;
 $('gallery').onchange = addPhotos;
-$('cameraButton').onclick = () => $('camera').click();
+$('cameraButton').onclick = () => { openCamera(); };
 $('galleryButton').onclick = () => $('gallery').click();
+$('cameraCapture').onclick = () => captureCameraPhoto();
+$('cameraDone').onclick = () => { closeCamera(); $('readStatus').textContent = files.filter(isPhoto).length ? `${files.filter(isPhoto).length} page${files.filter(isPhoto).length > 1 ? 's' : ''} photographiée${files.filter(isPhoto).length > 1 ? 's' : ''} : 1 seul crédit pour la leçon.` : ''; };
+$('cameraCancel').onclick = () => closeCamera();
 $('directFollowup').addEventListener('input', () => { $('askFollowup').disabled = !$('directFollowup').value.trim(); });
 $('again').addEventListener('click', () => {
   $('lessonPanel').hidden = true; $('lessonPanel').open = false;
